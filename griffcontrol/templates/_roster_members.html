@@ -1,0 +1,23 @@
+{% if eligible_members %}
+  <div class="table-scroll member-roster-scroll" tabindex="0" role="region" aria-label="Eligible members list">
+    <table>
+      <thead>
+        <tr><th scope="col">Name</th><th scope="col">Fund function</th><th scope="col" class="action-cell">Include</th></tr>
+      </thead>
+      <tbody>
+        {% for member_id, name, fund_function in eligible_members %}
+          <tr>
+            <th scope="row">{{ name }}</th>
+            <td>{{ fund_function or 'Unassigned' }}</td>
+            <td class="action-cell">
+              <input type="checkbox" name="eligible_member_ids" value="{{ member_id }}" aria-label="Include {{ name }}"
+                {% if member_id in selected_member_ids %}checked{% endif %}>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <p class="member-roster-message">No active members in this academic year.</p>
+{% endif %}

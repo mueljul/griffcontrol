@@ -1,0 +1,11 @@
+<fieldset class="member-roster" data-member-roster="{{ url_for('control.eligible_roster') }}" data-year-field="{{ roster_year_field }}">
+  <legend>Eligible members</legend>
+  <div data-roster-members aria-live="polite">{% include '_roster_members.html' %}</div>
+  <div data-roster-errors>
+    {% for error in form.eligible_member_ids.errors %}<p class="input-error">{{ error }}</p>{% endfor %}
+  </div>
+  <div data-roster-failure hidden>
+    <p class="input-error">The eligible members list could not be loaded.</p>
+    <button class="button button-secondary" type="button" data-roster-retry>Retry</button>
+  </div>
+</fieldset>

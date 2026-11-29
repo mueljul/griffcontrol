@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_forms.html" import field, csrf %}
+{% block title %}Vote on {{ pitch.asset.display_name }}{% endblock %}
+{% block content %}
+  <div class="member-content">
+    <a class="back-link" href="{{ url_for('member_portal.index', _anchor='vote-now') }}">Back to Vote now</a>
+    <header class="page-heading ballot-heading">
+      <span class="status status-active">Voting open</span>
+      <h1>{{ pitch.side }} {{ pitch.asset.display_name }}</h1>
+    </header>
+    <section class="panel form-panel" aria-labelledby="ballot-title">
+      <div class="panel-heading"><h2 id="ballot-title">Your ballot</h2></div>
+      <div class="panel-form">
+        <dl class="portal-details">
+          <div><dt>Pitch date</dt><dd>{% if pitch.recorded_date %}
+            <time datetime="{{ pitch.recorded_date.isoformat() }}">{{ pitch.recorded_date.strftime('%d %b %Y') }}</time>
+          {% else %}—{% endif %}</dd></div>
+          <div><dt>Closes (London)</dt><dd><time datetime="{{ pitch.end_voting.isoformat() }}">{{ pitch.end_voting.astimezone(london).strftime('%d %b %Y, %H:%M %Z') }}</time></dd></div>
+          <div><dt>Ticker</dt><dd>{{ pitch.asset.preferred_ticker or '—' }}</dd></div>
+          <div><dt>Pitch members</dt><dd>{{ presenters.values()|join(', ') or '—' }}</dd></div>
+        </dl>
+        <p class="ballot-help">You can change your ballot until voting closes.</p>
+        <form method="post">
+          {{ csrf() }}
+          <div class="form-grid">
+            <fieldset class="form-field-wide ballot-options"{% if form.vote.errors %} aria-describedby="ballot-vote-errors"{% endif %}>
+              <legend>{{ form.vote.label.text }}</legend>
+              <div class="ballot-choices">
+                {% for choice in form.vote %}
+                  <label class="ballot-choice" for="{{ choice.id }}">
+                    {{ choice(required=true, aria_invalid="true" if form.vote.errors else "false") }}
+                    <span>{{ choice.label.text }}</span>
+                  </label>
+                {% endfor %}
+              </div>
+              {% if form.vote.errors %}
+                <div id="ballot-vote-errors" class="input-error" role="alert">
+                  {% for error in form.vote.errors %}<p>{{ error }}</p>{% endfor %}
+                </div>
+              {% endif %}
+            </fieldset>
+            {{ field(form.reason) }}
+            {{ field(form.feedback) }}
+          </div>
+          <div class="form-actions ballot-actions">
+            <button class="button button-primary" type="submit">{{ 'Update ballot' if record else 'Submit ballot' }}</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
+{% endblock %}

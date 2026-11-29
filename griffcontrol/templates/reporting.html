@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Reporting{% endblock %}
+{% block content %}
+  <div class="page-heading reporting-heading">
+    <h1>Reporting</h1>
+    <form class="report-filters" method="get" action="{{ url_for('control.reporting') }}">
+      <div class="report-picker">
+        <label for="report-year">Academic year</label>
+        <select id="report-year" name="year" data-submit-on-change>
+          {% for value, label in g.year_choices %}
+            <option value="{{ value }}"{% if value == year %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="report-picker">
+        <label for="report-type">Report</label>
+        <select id="report-type" name="report" data-submit-on-change>
+          {% for value, label in report_types.items() %}
+            <option value="{{ value }}"{% if value == report_type %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% if report_type == 'pitch_results' %}
+        <div class="report-picker report-pitch-picker">
+          <label for="report-pitch">Pitch</label>
+          <select id="report-pitch" name="pitch" data-submit-on-change{% if not pitch_choices %} disabled{% endif %}>
+            {% for pitch_id, label in pitch_choices %}
+              <option value="{{ pitch_id }}"{% if pitch_id == report.pitch.pitch_id %} selected{% endif %}>{{ label }}</option>
+            {% else %}
+              <option>No pitches in {{ year }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      {% endif %}
+      <button class="button button-secondary" type="submit">View</button>
+      <div class="report-export-actions">
+        <label class="checkbox-label">
+          <input type="checkbox" name="anonymous" value="1"{% if anonymous %} checked{% endif %}>
+          Anonymise data
+        </label>
+        <button class="button button-primary" type="submit" formaction="{{ url_for('control.download_report') }}"{% if report_type == 'pitch_results' and not report %} disabled{% endif %}>Download XLSX</button>
+      </div>
+    </form>
+  </div>
+  {% if report_type == 'attendance' %}
+    {% include "_attendance_report.html" %}
+  {% elif report_type == 'master' %}
+    {% include "_master_list.html" %}
+  {% elif report_type == 'pitch_results' %}
+    {% include "_pitch_results.html" %}
+  {% else %}
+    {% include "_voting_report.html" %}
+  {% endif %}
+{% endblock %}

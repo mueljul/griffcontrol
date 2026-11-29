@@ -1,0 +1,18 @@
+{% from '_pitch_member_row.html' import pitch_member_row %}
+<fieldset class="member-roster" data-pitching-members="{{ url_for('control.pitch_member_search') }}"
+  data-pitching-year="{{ pitching_year or '' }}" data-pitching-year-field="{{ pitching_year_field or '' }}">
+  <legend>Pitching members</legend>
+  <ul class="pitch-member-list" aria-label="Selected pitching members" data-pitching-selected>
+    {% for member in pitching_members %}{{ pitch_member_row(member, selected=true) }}{% endfor %}
+  </ul>
+  <div class="form-field pitch-member-search">
+    <label for="pitching-member-search">Search by name or email</label>
+    <input id="pitching-member-search" class="form-field-control" type="search" maxlength="200" autocomplete="off"
+      aria-describedby="pitching-member-status pitching-member-errors"{% if not pitching_year %} disabled{% endif %}>
+  </div>
+  <p id="pitching-member-status" class="pitch-member-status" role="status">{% if not pitching_year %}Select an academic year to search.{% endif %}</p>
+  <ul class="pitch-member-list" aria-label="Matching enrolled members" data-pitching-results></ul>
+  <div id="pitching-member-errors">
+    {% for error in form.pitching_member_ids.errors %}<p class="input-error">{{ error }}</p>{% endfor %}
+  </div>
+</fieldset>

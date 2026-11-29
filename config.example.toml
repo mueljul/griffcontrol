@@ -1,0 +1,31 @@
+# Copy to config.toml for local use, or set GRIFFCONTROL_CONFIG to a production file.
+
+[database]
+name = "griffcontrol"
+host = "localhost"
+port = 5432
+# user = "griffcontrol"
+# password = ""  # Optional. PostgreSQL can also read it from .pgpass.
+# sslmode = "verify-full"
+
+[app]
+# Generate a key with python3 -c 'import secrets; print(secrets.token_hex(32))'.
+secret_key = ""
+# public_url = "https://fund.example.org"
+secure_cookie = true  # Use false for local HTTP.
+cookie_name = "griffcontrol_session"
+session_hours = 8
+max_request_bytes = 65536
+
+[auth]
+password_link_hours = 24
+reset_interval_minutes = 10
+
+[smtp]
+# Implicit TLS relay for emailed password reset links.
+# host = "smtp.example.org"
+port = 465
+# from_address = "fund@example.org"
+# username = "fund@example.org"
+# password = ""
+timeout_seconds = 5

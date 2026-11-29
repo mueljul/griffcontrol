@@ -1,0 +1,37 @@
+{% macro percent(value) -%}
+  {{ '%.1f%%'|format(value * 100) if value is not none else '—' }}
+{%- endmacro %}
+
+{% macro section_heading(title, columns) %}
+  <tr class="report-section">
+    <th scope="rowgroup" colspan="3" class="report-left report-span">{{ title }}</th>
+    <td colspan="{{ columns }}"></td>
+  </tr>
+{% endmacro %}
+
+{% macro member_headings(rate_label, columns) %}
+  <tr class="report-member-heading">
+    <th scope="col" class="report-left">Member</th>
+    <th scope="col" class="report-fund-year">Fund Year</th>
+    <th scope="col" class="report-rate">{{ rate_label }}</th>
+    <td colspan="{{ columns }}"></td>
+  </tr>
+{% endmacro %}
+
+{% macro member_rows(groups, columns) %}
+  {% for group, rows in groups %}
+    <tbody>
+      {{ section_heading(group, columns) }}
+      {% for member in rows %}
+        <tr>
+          <th scope="row" class="report-left">{{ member.name }}</th>
+          <td class="report-fund-year">{{ member.fund_year if member.fund_year is not none else '—' }}</td>
+          <td class="report-rate">{{ percent(member.turnout) }}</td>
+          {% for cell in member.cells %}
+            <td class="report-event-cell{% if loop.index is odd %} report-stripe{% endif %}">{{ caller(cell) }}</td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  {% endfor %}
+{% endmacro %}

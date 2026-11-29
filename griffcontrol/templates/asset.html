@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_forms.html" import field, csrf %}
+{% block title %}{{ 'Add asset' if adding else 'Edit asset' }}{% endblock %}
+{% block content %}
+  <div class="asset-edit">
+    <a class="back-link" href="{{ url_for('control.assets') }}">Back to assets</a>
+    <div class="page-heading asset-edit-heading">
+      <h1>{{ 'Add asset' if adding else asset.display_name }}</h1>
+    </div>
+    <section class="panel form-panel" aria-label="Asset details">
+      {% if not adding %}
+        <div class="panel-heading"><h2>Asset details</h2></div>
+      {% endif %}
+      <form class="panel-form" method="post">
+        {{ csrf() }}
+        <div class="form-grid">
+          {% set confirmations = {'lseg_ticker': form.lseg_ticker_confirmed, 'corrected_google_ticker': form.google_ticker_confirmed} %}
+          {% for name in form.asset_fields %}
+            <div>
+              {{ field(form[name]) }}
+              {% if name in unmatched %}<p class="asset-previous-value">Previously saved as {{ unmatched[name] }}.</p>{% endif %}
+              {% if name in confirmations %}
+                {% set confirmation = confirmations[name] %}
+                <label class="checkbox-label">
+                  {{ confirmation(data_confirm_ticker=name, aria_label=form[name].label.text ~ '. ' ~ confirmation.label.text,
+                                  aria_invalid='true' if confirmation.errors else 'false') }}
+                  {{ confirmation.label.text }}
+                </label>
+                {% for error in confirmation.errors %}<p class="input-error">{{ error }}</p>{% endfor %}
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+        <div class="form-actions">
+          <button class="button button-primary" type="submit">{{ 'Add asset' if adding else 'Modify asset' }}</button>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

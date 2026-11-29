@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Assets{% endblock %}
+{% macro assets_url(number=1, column=sort, order=direction) -%}
+  {{ url_for('control.assets', page=number, q=query, sort=column, direction=order) }}
+{%- endmacro %}
+{% block content %}
+  <div class="page-heading asset-heading">
+    <h1>Assets</h1>
+    <a class="button button-primary" href="{{ url_for('control.new_asset') }}">Add asset</a>
+  </div>
+  <section class="panel" aria-label="Asset list">
+    <form class="asset-filters" method="get" action="{{ url_for('control.assets') }}" aria-label="Search assets">
+      <input type="hidden" name="sort" value="{{ sort }}">
+      <input type="hidden" name="direction" value="{{ direction }}">
+      <label class="search-field">
+        <span class="sr-only">Search asset or ticker</span>
+        <span class="search-icon" aria-hidden="true"></span>
+        <input type="search" name="q" placeholder="Search asset or ticker" value="{{ query }}" maxlength="200">
+      </label>
+      <button class="button button-secondary" type="submit">Search</button>
+      {% if query %}<a class="button button-text" href="{{ url_for('control.assets', sort=sort, direction=direction) }}">Clear</a>{% endif %}
+    </form>
+    {% if page.items %}
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Asset records">
+        <table class="asset-table">
+          <thead>
+            <tr>
+              {% for key, label in sort_columns.items() %}
+                <th scope="col"{% if sort == key %} aria-sort="{{ 'ascending' if direction == 'asc' else 'descending' }}"{% endif %}>
+                  <a class="sort-link" href="{{ assets_url(column=key, order='desc' if sort == key and direction == 'asc' else 'asc') }}">
+                    {{ label }}<span class="sort-mark" aria-hidden="true"></span>
+                  </a>
+                </th>
+              {% endfor %}
+              <th scope="col" class="action-cell">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for asset in page.items %}
+              <tr>
+                <th scope="row" class="person-detail"><strong>{{ asset.display_name }}</strong></th>
+                <td class="person-detail asset-ticker">
+                  {{ asset.lseg_ticker or '—' }}
+                  {% if asset.lseg_exchange %}<small>{{ asset.lseg_exchange }}</small>{% endif %}
+                </td>
+                <td class="person-detail asset-ticker">{{ asset.corrected_google_ticker or '—' }}</td>
+                <td>{{ asset.asset_type or '—' }}</td>
+                <td>{{ asset.country or '—' }}</td>
+                <td>{{ asset.currency or '—' }}</td>
+                <td>{% if asset.status %}<span class="status">{{ asset.status }}</span>{% else %}—{% endif %}</td>
+                <td class="action-cell">
+                  <a class="row-action" href="{{ url_for('control.edit_asset', asset_id=asset.asset_id) }}">Edit<span class="sr-only"> {{ asset.display_name }}</span></a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <footer class="table-footer">
+        <span>Showing {{ page.first }}–{{ page.last }} of {{ page.total }} {{ 'asset' if page.total == 1 else 'assets' }}</span>
+        {% if page.pages > 1 %}
+          <nav class="pagination" aria-label="Asset pages">
+            {% if page.has_prev %}
+              <a class="button button-secondary" href="{{ assets_url(1) }}">First</a>
+              <a class="button button-secondary" href="{{ assets_url(page.prev_num) }}">Previous</a>
+            {% endif %}
+            <span>Page {{ page.page }} of {{ page.pages }}</span>
+            {% if page.has_next %}
+              <a class="button button-secondary" href="{{ assets_url(page.next_num) }}">Next</a>
+              <a class="button button-secondary" href="{{ assets_url(page.pages) }}">Last</a>
+            {% endif %}
+          </nav>
+        {% endif %}
+      </footer>
+    {% else %}
+      <div class="empty-state">
+        {% if page.total %}
+          <p>No assets on this page.</p>
+          <a href="{{ assets_url() }}">Go to the first page</a>
+        {% elif query %}
+          <p>No assets match this search.</p>
+        {% else %}
+          <p>No assets recorded.</p>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% macro pitch_member_row(member, selected=false) %}
+  <li data-pitch-member="{{ member.member_id }}">
+    <span class="person-detail">
+      <strong data-pitch-member-name>{{ member.name }}</strong>
+      {% if member.email %}<small>{{ member.email }}</small>{% endif %}
+      {% if member.archived_at %}<small>Archived</small>{% endif %}
+    </span>
+    {% if selected %}<input type="hidden" name="pitching_member_ids" value="{{ member.member_id }}">{% endif %}
+    {% set action = 'Remove' if selected else 'Add' %}
+    <button class="button button-secondary" type="button" aria-label="{{ action }} {{ member.name }}" data-pitch-member-action>{{ action }}</button>
+  </li>
+{% endmacro %}

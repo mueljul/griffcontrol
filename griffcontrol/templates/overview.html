@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_report_matrix.html" import percent %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+  <header class="page-heading"><h1>Control Center</h1></header>
+  <dl class="stats">
+    <div class="stat"><dt>Active members</dt><dd>{{ active_count }}</dd></div>
+    <div class="stat"><dt>Academic year</dt><dd>{{ academic_year }}</dd></div>
+    <div class="stat"><dt>Open pitches</dt><dd>{{ progress|length }}</dd></div>
+    <div class="stat">
+      <dt>London time</dt>
+      <dd><time datetime="{{ now.isoformat() }}"><span data-clock-time>{{ now.strftime('%H:%M') }}</span>
+        <small data-clock-date>{{ now.strftime('%d %B %Y') }}</small></time></dd>
+    </div>
+  </dl>
+  <section class="panel form-panel" aria-labelledby="open-pitches-title">
+    <div class="panel-heading">
+      <h2 id="open-pitches-title">Open pitches</h2>
+      <a class="button button-secondary" href="{{ url_for('control.pitch_station') }}">Pitch Station</a>
+    </div>
+    {% if progress %}
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Voting progress">
+        <table>
+          <thead><tr><th scope="col">Asset</th><th scope="col">Direction</th><th scope="col">Closes (London)</th>
+            <th scope="col">Ballots received</th><th scope="col">Actions</th></tr></thead>
+          <tbody>
+            {% for pitch, received, eligible in progress %}
+              <tr>
+                <th scope="row">{{ pitch.asset.display_name }}</th>
+                <td>{{ pitch.side or '—' }}</td>
+                <td><time datetime="{{ pitch.end_voting.isoformat() }}">{{ pitch.end_voting.astimezone(london).strftime('%d %b %Y, %H:%M %Z') }}</time></td>
+                <td class="overview-votes">
+                  <div>{{ received }} / {{ eligible }}{% if eligible %} ({{ percent(received / eligible) }}){% endif %}</div>
+                  {% if eligible %}
+                    <progress max="{{ eligible }}" value="{{ received }}"
+                              aria-label="Ballots received for {{ pitch.asset.display_name }}">{{ percent(received / eligible) }}</progress>
+                  {% endif %}
+                </td>
+                <td><a href="{{ url_for('control.edit_pitch', pitch_id=pitch.pitch_id) }}">Edit</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="panel-message">No pitches are open for voting.</p>
+    {% endif %}
+  </section>
+  <div class="overview-actions">
+    <a class="button button-primary" href="{{ url_for('control.members') }}">Manage members</a>
+    {% if g.admin.privilege == 'Superadmin' %}
+      <a class="button button-secondary" href="{{ url_for('control.accounts') }}">Standalone admin accounts</a>
+    {% endif %}
+  </div>
+{% endblock %}

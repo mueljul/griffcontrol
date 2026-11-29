@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Pitch Station{% endblock %}
+{% macro pitch_url(number=1, column=sort, order=direction) -%}
+  {{ url_for('control.pitch_station', page=number, sort=column, direction=order, **filters) }}
+{%- endmacro %}
+{% macro voting_time(timestamp) -%}
+  {% if timestamp %}
+    {% set local = timestamp.astimezone(london) %}
+    <time datetime="{{ local.isoformat() }}">{{ local.strftime("%d %b %Y") }}<small>{{ local.strftime("%H:%M %Z") }}</small></time>
+  {% else %}—{% endif %}
+{%- endmacro %}
+{% block content %}
+  <header class="page-heading list-heading"{% if refresh_ms %} data-pitch-refresh="{{ refresh_ms }}"{% endif %}>
+    <h1>Pitch Station</h1>
+    <div class="pitch-heading-actions">
+      <dl class="pitch-count">
+        <dt>Active pitches</dt><dd>{{ active_pitch_count }}</dd>
+      </dl>
+      <a class="button button-primary" href="{{ url_for('control.new_pitch') }}">New pitch</a>
+    </div>
+  </header>
+  <section class="panel" aria-label="Pitches">
+    {% set is_filtered = filters.q or filters.year or filters.side or filters.status %}
+    <form class="pitch-filters" method="get" action="{{ url_for('control.pitch_station') }}" aria-label="Filter pitches">
+      <input type="hidden" name="sort" value="{{ sort }}">
+      <input type="hidden" name="direction" value="{{ direction }}">
+      <label class="search-field">
+        <span class="sr-only">Search asset or ticker</span>
+        <span class="search-icon" aria-hidden="true"></span>
+        <input type="search" name="q" placeholder="Search asset or ticker" value="{{ filters.q }}" maxlength="200">
+      </label>
+      <label>
+        <span class="sr-only">Academic year</span>
+        <select name="year">
+          <option value="">All academic years</option>
+          {% for year in years %}
+            <option value="{{ year }}"{% if year == filters.year %} selected{% endif %}>{{ year }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        <span class="sr-only">Side</span>
+        <select name="side">
+          <option value="">All sides</option>
+          {% for side in sides %}
+            <option value="{{ side }}"{% if side == filters.side %} selected{% endif %}>{{ side }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        <span class="sr-only">Status</span>
+        <select name="status">
+          {% for value, label in statuses.items() %}
+            <option value="{{ value }}"{% if value == filters.status %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button class="button button-secondary" type="submit">Filter</button>
+      {% if is_filtered %}
+        <a class="button button-text" href="{{ url_for('control.pitch_station', sort=sort, direction=direction) }}">Clear</a>
+      {% endif %}
+    </form>
+    {% if rows %}
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Pitch records">
+        <table class="pitch-table">
+          <thead><tr>
+            {% for key, label in sort_columns.items() %}
+              <th scope="col"{% if key == sort %} aria-sort="{{ 'ascending' if direction == 'asc' else 'descending' }}"{% endif %}>
+                <a class="sort-link" href="{{ pitch_url(column=key, order='desc' if sort == key and direction == 'asc' else 'asc') }}">
+                  {{ label }}<span class="sort-mark" aria-hidden="true"></span>
+                </a>
+              </th>
+            {% endfor %}
+            <th scope="col" class="action-cell">Actions</th>
+          </tr></thead>
+          <tbody>
+            {% for pitch, received_votes, eligible_members in rows %}
+              {% set ticker = pitch.asset.preferred_ticker %}
+              {% set asset_name = pitch.asset.display_name %}
+              <tr>
+                <th scope="row" class="person-detail">
+                  <strong>{{ asset_name }}</strong>
+                  {% if ticker and ticker != asset_name %}<small>{{ ticker }}</small>{% endif %}
+                </th>
+                <td>{{ (pitch.side or '')|trim or '—' }}</td>
+                <td>{{ display_year(pitch.effective_year) if pitch.effective_year else "—" }}</td>
+                <td>{% if pitch.recorded_date %}
+                  <time datetime="{{ pitch.recorded_date.isoformat() }}">{{ pitch.recorded_date.strftime("%d %b %Y") }}</time>
+                {% else %}—{% endif %}</td>
+                <td>{{ voting_time(pitch.begin_voting) }}</td>
+                <td>{{ voting_time(pitch.end_voting) }}</td>
+                <td><span class="status{% if pitch.pitch_status %} status-active{% endif %}">{{ statuses['active' if pitch.pitch_status else 'closed'] }}</span></td>
+                <td class="vote-progress" title="{{ ('Eligible members: ' ~ eligible_members) if eligible_members else 'No eligible members for this academic year' }}">
+                  {{ received_votes }} ({{ '%.1f%%'|format(100 * received_votes / eligible_members) if eligible_members else '—' }})
+                </td>
+                <td class="action-cell">
+                  <a class="row-action" href="{{ url_for('control.edit_pitch', pitch_id=pitch.pitch_id, page=page.page, sort=sort, direction=direction, **filters) }}">Edit<span class="sr-only"> {{ asset_name }}{% if pitch.recorded_date %}, {{ pitch.recorded_date.strftime('%d %b %Y') }}{% endif %}</span></a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <footer class="table-footer">
+        <span>Showing {{ page.first }}–{{ page.last }} of {{ page.total }} {{ "pitch" if page.total == 1 else "pitches" }}</span>
+        {% if page.pages > 1 %}
+          <nav class="pagination" aria-label="Pitch pages">
+            {% if page.has_prev %}
+              <a class="button button-secondary" href="{{ pitch_url(1) }}">First</a>
+              <a class="button button-secondary" href="{{ pitch_url(page.prev_num) }}">Previous</a>
+            {% endif %}
+            <span>Page {{ page.page }} of {{ page.pages }}</span>
+            {% if page.has_next %}
+              <a class="button button-secondary" href="{{ pitch_url(page.next_num) }}">Next</a>
+              <a class="button button-secondary" href="{{ pitch_url(page.pages) }}">Last</a>
+            {% endif %}
+          </nav>
+        {% endif %}
+      </footer>
+    {% else %}
+      <div class="empty-state">
+        {% if page.total %}
+          <p>No pitches on this page.</p>
+          <a href="{{ pitch_url() }}">Go to the first page</a>
+        {% elif is_filtered %}
+          <p>No pitches match these filters.</p>
+        {% else %}
+          <p>No pitches recorded.</p>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

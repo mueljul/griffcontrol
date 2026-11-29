@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}Members{% endblock %}
+{% block content %}
+  <header class="page-heading list-heading">
+    <h1 id="members-title">Members</h1>
+    <a class="button button-primary" href="{{ url_for('control.new_member') }}"><span aria-hidden="true">+</span> Add member</a>
+  </header>
+  <section id="members" class="panel members-panel" aria-labelledby="members-title">
+    <form class="member-filters" method="get" action="{{ url_for('control.members') }}" aria-label="Filter members">
+      <label class="search-field">
+        <span class="sr-only">Search members</span>
+        <span class="search-icon" aria-hidden="true"></span>
+        <input type="search" name="q" placeholder="Search name or email" value="{{ query }}" maxlength="200">
+      </label>
+      <label class="year-filter">
+        <span class="sr-only">Academic year</span>
+        <select name="year" data-submit-on-change>
+          {% for value, label in g.year_choices %}
+            <option value="{{ value }}"{% if value == selected_year %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <small>(Status for {{ selected_year }})</small>
+      </label>
+      <label class="status-field">
+        <span class="sr-only">Filter by status</span>
+        <select name="status">
+          {% for value, label in filters.items() %}
+            <option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="mobile-sort">
+        <span class="sr-only">Sort members by</span>
+        <select name="sort">
+          {% for key, label in sort_columns.items() %}
+            <option value="{{ key }}"{% if key == sort %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="mobile-sort">
+        <span class="sr-only">Sort direction</span>
+        <select name="direction">
+          <option value="asc"{% if direction == 'asc' %} selected{% endif %}>Ascending</option>
+          <option value="desc"{% if direction == 'desc' %} selected{% endif %}>Descending</option>
+        </select>
+      </label>
+      <button class="button button-secondary" type="submit">Filter</button>
+      {% if query or status != 'all' or selected_year != academic_year %}
+        <a class="button button-text" href="{{ url_for('control.members') }}">Clear</a>
+      {% endif %}
+    </form>
+    {% if page.items %}
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Member records">
+        <table>
+          <thead><tr>
+            {% for key, label in sort_columns.items() %}
+              <th scope="col" class="{{ 'member-context' if key in ['course', 'function', 'tenure', 'years'] else '' }}"
+                  {% if key == sort %}aria-sort="{{ 'ascending' if direction == 'asc' else 'descending' }}"{% endif %}>
+                <a class="sort-link" href="{{ url_for('control.members', year=selected_year, q=query, status=status,
+                    sort=key, direction='desc' if sort == key and direction == 'asc' else 'asc') }}">
+                  {{ label }}<span class="sort-mark" aria-hidden="true"></span>
+                </a>
+              </th>
+            {% endfor %}
+            <th scope="col" class="action-cell">Actions</th>
+          </tr></thead>
+          <tbody>
+            {% for member, course, role, tenure, years, member_status in rows %}
+              <tr>
+                <th scope="row"><span class="person-cell">
+                  <span class="avatar" aria-hidden="true">{{ member.name[:1] }}</span>
+                  <span class="person-detail">
+                    <strong>{{ member.name }}</strong>{% if member.email %}<small>{{ member.email }}</small>{% endif %}
+                    {% if role or tenure %}
+                      <small class="mobile-member-meta">
+                        {%- if role %}{{ role }}{% endif -%}
+                        {%- if role and tenure %} · {% endif -%}
+                        {%- if tenure %}Tenure {{ tenure }}{% endif -%}
+                      </small>
+                    {% endif %}
+                    {% if years %}<small class="mobile-member-meta">Years active {{ years }}</small>{% endif %}
+                  </span>
+                </span></th>
+                <td class="member-context">{{ course or "—" }}</td>
+                <td class="member-context">{{ role or "—" }}</td>
+                <td class="member-context">{{ tenure if tenure is not none else "—" }}</td>
+                <td class="member-context years-cell">{{ years or "—" }}</td>
+                <td><span class="status{% if member_status == 'active' %} status-active{% endif %}">{{ filters[member_status] }}</span></td>
+                <td class="action-cell"><a class="row-action" href="{{ url_for('control.edit_member', member_id=member.member_id) }}">{{ "View" if member.archived_at else "Edit" }}<span class="sr-only"> {{ member.name }}</span></a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <footer class="table-footer">
+        <span>Showing {{ page.first }}–{{ page.last }} of {{ page.total }} members</span>
+        {% if page.pages > 1 %}
+          <nav class="pagination" aria-label="Member pages">
+            {% if page.has_prev %}
+              <a class="button button-secondary" href="{{ url_for('control.members', year=selected_year, q=query, status=status, sort=sort, direction=direction, page=1) }}">First</a>
+              <a class="button button-secondary" href="{{ url_for('control.members', year=selected_year, q=query, status=status, sort=sort, direction=direction, page=page.prev_num) }}">Previous</a>
+            {% endif %}
+            <span>Page {{ page.page }} of {{ page.pages }}</span>
+            {% if page.has_next %}
+              <a class="button button-secondary" href="{{ url_for('control.members', year=selected_year, q=query, status=status, sort=sort, direction=direction, page=page.next_num) }}">Next</a>
+              <a class="button button-secondary" href="{{ url_for('control.members', year=selected_year, q=query, status=status, sort=sort, direction=direction, page=page.pages) }}">Last</a>
+            {% endif %}
+          </nav>
+        {% endif %}
+      </footer>
+    {% else %}
+      <div class="empty-state">
+        <p>{{ "No members match these filters." if query or status != 'all' else "No members to display." }}</p>
+        {% if page.page > 1 %}<a href="{{ url_for('control.members', year=selected_year, q=query, status=status, sort=sort, direction=direction) }}">Go to the first page</a>{% endif %}
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

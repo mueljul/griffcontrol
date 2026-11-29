@@ -1,0 +1,88 @@
+{% from "_report_matrix.html" import percent, section_heading, member_headings, member_rows %}
+{% macro pitch_detail(result, field) -%}
+  {% set pitch = result.pitch %}
+  {% if field == 'date' %}
+    {% if pitch.recorded_date %}
+      <time datetime="{{ pitch.recorded_date.isoformat() }}">{{ pitch.recorded_date.strftime('%d %b %Y') }}</time>
+    {% else %}—{% endif %}
+  {% elif field == 'ticker' %}{{ pitch.asset.preferred_ticker or '—' }}
+  {% elif field == 'class' %}{{ pitch.asset.asset_type or '—' }}
+  {% elif field == 'direction' %}{{ (pitch.side or '')|trim|upper or '—' }}
+  {% elif field == 'pitcher' %}{{ result.presenters|join(', ') or '—' }}
+  {% endif %}
+{%- endmacro %}
+{% macro report_statistics(title, measure, average) %}
+  <tbody class="report-statistics">
+    {{ section_heading(title, report.pitches|length) }}
+    {% for key, label in [('votes_for', 'Votes for'), ('votes_against', 'Votes against'), ('abstentions', 'Abstentions'), ('no_votes', 'No votes'),
+                          ('cast', 'Votes cast'), ('available', 'Available votes'), ('turnout', 'Turnout'),
+                          ('support', '% for'), ('outcome', 'Vote outcome')] %}
+      <tr{% if key == 'outcome' %} class="report-outcome"{% endif %}>
+        <th scope="row" class="report-left">{{ label }}</th>
+        <td class="report-fund-year"></td>
+        <td class="report-rate"{% if key == 'turnout' %} title="Average turnout across pitches"{% endif %}>
+          {% if key == 'turnout' %}{{ percent(average) }}{% endif %}
+        </td>
+        {% for result in report.pitches %}
+          {% set value = (result|attr(measure))|attr(key) %}
+          <td class="report-event-cell">
+            {% if key in ['turnout', 'support'] %}{{ percent(value) }}
+            {% elif key == 'outcome' %}{{ 'Pending' if result.pending else (value or '—') }}
+            {% else %}{{ value|int if value == value|int else value }}{% endif %}
+          </td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+  </tbody>
+{% endmacro %}
+  <section class="panel reporting-panel" aria-labelledby="reporting-matrix-title">
+    <div class="panel-heading report-header">
+      <h2 id="reporting-matrix-title">Voting records</h2>
+      {% if report.pitches %}
+        <ul class="report-legend" aria-label="Vote legend">
+          <li><span class="report-ballot report-ballot-for">B / S</span> Buy or sell</li>
+          <li><span class="report-ballot report-ballot-against">DB / H</span> Don't buy or hold</li>
+          <li><span class="report-ballot">Abstain</span> Counts toward turnout</li>
+          <li><span class="report-ballot report-ballot-missing">N</span> No vote</li>
+          <li><span class="report-cell-empty">—</span> No ballot available</li>
+        </ul>
+      {% endif %}
+    </div>
+    {% if report.pitches %}
+      <div class="table-scroll report-scroll" tabindex="0" role="region" aria-label="Voting matrix" aria-describedby="report-scroll-hint">
+        <table class="report-matrix">
+          <thead>
+            {% for field, label in [('date', 'Pitch date'), ('asset', 'Asset'), ('ticker', 'Ticker'),
+                                    ('class', 'Asset class'), ('direction', 'Pitch direction'), ('pitcher', 'Pitch member')] %}
+              <tr class="report-pitch-heading{% if field == 'direction' %} report-direction{% endif %}">
+                <th scope="row" colspan="3" class="report-left report-span">{{ label }}</th>
+                {% for result in report.pitches %}
+                  {% set cell_class = 'report-event-cell report-stripe' if loop.index is odd else 'report-event-cell' %}
+                  {% if field == 'asset' %}
+                    <th scope="col" class="{{ cell_class }}">{{ result.pitch.asset.display_name }}</th>
+                  {% else %}
+                    <td class="{{ cell_class }}">{{ pitch_detail(result, field) }}</td>
+                  {% endif %}
+                {% endfor %}
+              </tr>
+            {% endfor %}
+            {{ member_headings('Turnout', report.pitches|length) }}
+          </thead>
+          {% call(cell) member_rows(report.members, report.pitches|length) %}
+            {% if cell.ballot %}
+              <span class="report-ballot report-ballot-{{ cell.ballot.kind }}{% if cell.outside_roster %} report-ballot-excluded{% endif %}"
+                title="{{ cell.ballot.label }}{% if cell.outside_roster %} · Outside the saved voter roster{% endif %}">{{ cell.ballot.code }}</span>
+            {% else %}<span class="report-cell-empty">—</span>{% endif %}
+          {% endcall %}
+          {{ report_statistics('Weighted statistics', 'weighted', report.weighted_turnout) }}
+          {{ report_statistics('Unweighted statistics', 'unweighted', report.unweighted_turnout) }}
+        </table>
+      </div>
+      <div class="report-notes">
+        <p id="report-scroll-hint">Scroll to see all pitches and totals.</p>
+        <p>A pitch passes with at least {{ pass_percent }}% support among votes for or against. Abstentions count toward turnout. Turnout uses the saved roster where available and recorded ballots for legacy pitches.</p>
+      </div>
+    {% else %}
+      <div class="empty-state"><p>No pitches recorded for {{ year }}.</p></div>
+    {% endif %}
+  </section>

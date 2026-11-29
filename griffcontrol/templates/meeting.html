@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% from "_forms.html" import field, csrf %}
+{% block title %}{{ 'Edit meeting' if meeting else 'New meeting' }}{% endblock %}
+{% block content %}
+  <div class="meeting-edit">
+    <a class="back-link" href="{{ url_for('control.meetings') }}">Back to meetings</a>
+    <div class="page-heading meeting-edit-heading">
+      {% if meeting %}
+        {% set local = meeting.meeting_at.astimezone(london) %}
+        <h1>Edit meeting</h1>
+        <p><time datetime="{{ local.isoformat() }}">{{ local.strftime('%d %b %Y, %H:%M %Z') }}</time> · {{ meeting.academic_year }} · {{ meeting_types[meeting.meeting_type] }}</p>
+      {% else %}
+        <h1>New meeting</h1>
+      {% endif %}
+    </div>
+    <section class="panel form-panel" aria-labelledby="meeting-form-title">
+      <div class="panel-heading">
+        <h2 id="meeting-form-title">{{ 'Attendance' if meeting else 'Meeting details' }}</h2>
+        {% if not meeting %}<p>Enter the meeting time in London time.</p>{% endif %}
+      </div>
+      <form class="panel-form" method="post">
+        {{ csrf() }}
+        {% if meeting %}
+          {% if attendance_rows %}
+            <div class="table-scroll member-roster-scroll" tabindex="0" role="region" aria-label="Meeting attendance">
+              <table class="meeting-attendance">
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th><th scope="col">Fund function</th><th scope="col">Attended?</th>
+                    <th scope="col">Excused</th><th scope="col">Reason for absence</th><th scope="col">Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for name, role, member_form in attendance_rows %}
+                    <tr data-attendance-row>
+                      <th scope="row" class="person-detail">{{ name }}</th>
+                      <td>{{ role or 'Unassigned' }}</td>
+                      <td>{{ member_form.attended(data_attended=true, aria_label='Attended? ' ~ name) }}</td>
+                      <td>{{ member_form.excused(data_absence_field=true, aria_label='Excused ' ~ name) }}</td>
+                      <td>
+                        {{ member_form.absence_reason(rows=2, class_='form-field-control', data_absence_field=true,
+                            aria_label='Reason for absence for ' ~ name, aria_invalid='true' if member_form.absence_reason.errors else 'false') }}
+                        {% for error in member_form.absence_reason.errors %}<p class="input-error">{{ error }}</p>{% endfor %}
+                      </td>
+                      <td>
+                        {{ member_form.notes(rows=2, class_='form-field-control', aria_label='Notes for ' ~ name,
+                            aria_invalid='true' if member_form.notes.errors else 'false') }}
+                        {% for error in member_form.notes.errors %}<p class="input-error">{{ error }}</p>{% endfor %}
+                      </td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <p class="member-roster-message">No eligible members were saved for this meeting.</p>
+          {% endif %}
+        {% else %}
+          <div class="form-grid">
+            {{ field(form.meeting_at) }}
+            {{ field(form.academic_year) }}
+            {{ field(form.meeting_type) }}
+          </div>
+          {% with roster_year_field=form.academic_year.name %}{% include '_eligible_roster.html' %}{% endwith %}
+        {% endif %}
+        <div class="form-actions"><button class="button button-primary" type="submit">{{ 'Save attendance' if meeting else 'Add meeting' }}</button></div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

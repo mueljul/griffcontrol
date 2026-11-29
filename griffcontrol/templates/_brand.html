@@ -1,0 +1,7 @@
+{% macro brand(href) %}
+  <a class="brand" href="{{ href }}">
+    <img class="brand-mark" src="{{ url_for('brand_image', image='fund') }}"
+         alt="" width="48" height="48">
+    <span>Griffcontrol</span>
+  </a>
+{% endmacro %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_forms.html" import csrf %}
+{% block title %}Standalone admin accounts{% endblock %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('control.index') }}">Back to Overview</a>
+  <header class="page-heading"><h1>Standalone admin accounts</h1></header>
+  <section class="panel" aria-label="Standalone admin accounts">
+    {% if accounts %}
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Admin accounts">
+        <table>
+          <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Privilege</th><th scope="col">Actions</th></tr></thead>
+          <tbody>
+          {% for account, admin in accounts %}
+            <tr>
+              <th scope="row">{{ admin.name }}</th><td>{{ account.email }}</td><td>{{ admin.privilege }}</td>
+              <td><form method="post" action="{{ url_for('control.admin_password_link', account_id=account.account_id) }}">
+                {{ csrf() }}<button class="button button-secondary" type="submit">Create reset link</button>
+              </form></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}<p class="panel-message">No standalone admin accounts.</p>{% endif %}
+  </section>
+{% endblock %}

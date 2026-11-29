@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_forms.html" import field, csrf %}
+{% block title %}{{ 'Edit pitch' if pitch else 'New pitch' }}{% endblock %}
+{% block content %}
+  <div class="pitch-edit">
+    <a class="back-link" href="{{ station_url }}">Back to Pitch Station</a>
+    <div class="page-heading pitch-edit-heading">
+      {% if pitch %}
+        <h1>{{ pitch.asset.display_name }}</h1>
+        {% set details = [(pitch.side or '')|trim, display_year(pitch.effective_year) if pitch.effective_year else none,
+                          pitch.recorded_date.strftime('%d %b %Y') if pitch.recorded_date else none]|select|list %}
+        {% if details %}<p>{{ details|join(' · ') }}</p>{% endif %}
+        {% if pitch.meeting_id %}
+          <p><a href="{{ url_for('control.edit_meeting', meeting_id=pitch.meeting_id) }}">Meeting attendance</a></p>
+        {% endif %}
+      {% else %}
+        <h1>New pitch</h1>
+      {% endif %}
+    </div>
+    <section class="panel form-panel" aria-labelledby="pitch-voting-title">
+      <div class="panel-heading">
+        <h2 id="pitch-voting-title">Pitch details</h2>
+        {% if pitch %}
+          <p>Use London time. Choose Active during voting and Closed outside the voting window.</p>
+        {% else %}
+          <p>Enter voting times in London time. Status follows the voting window.</p>
+          <p>Enrolled presenters can vote. Saving adds presenters and selected voters to the meeting roster.</p>
+        {% endif %}
+      </div>
+      {% if not pitch and form.asset_id.choices|length == 1 %}
+        <p class="panel-message"><a href="{{ url_for('control.new_asset') }}">Add an asset</a> before creating a pitch.</p>
+      {% else %}
+        <form class="panel-form" method="post">
+          {{ csrf() }}
+          <div class="form-grid">
+            {% if not pitch %}
+              <div>
+                {{ field(form.asset_id) }}
+                <label class="checkbox-label">
+                  {{ form.asset_confirmed(aria_invalid='true' if form.asset_confirmed.errors else 'false') }}
+                  {{ form.asset_confirmed.label.text }}
+                </label>
+                {% for error in form.asset_confirmed.errors %}<p class="input-error">{{ error }}</p>{% endfor %}
+              </div>
+              {{ field(form.recorded_date) }}
+              {{ field(form.effective_year) }}
+              {{ field(form.side) }}
+            {% endif %}
+            {{ field(form.begin_voting) }}
+            {{ field(form.end_voting) }}
+            {% if pitch %}
+              {{ field(form.side) }}
+              {{ field(form.pitch_status) }}
+              {% if pitching_year_field %}{{ field(form.effective_year) }}{% endif %}
+            {% endif %}
+          </div>
+          {% include '_pitching_members.html' %}
+          {% if not pitch %}
+            {% with roster_year_field=form.effective_year.name %}{% include '_eligible_roster.html' %}{% endwith %}
+          {% endif %}
+          <div class="form-actions">
+            <button class="button button-primary" type="submit">{{ 'Modify pitch' if pitch else 'Add pitch' }}</button>
+          </div>
+        </form>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}

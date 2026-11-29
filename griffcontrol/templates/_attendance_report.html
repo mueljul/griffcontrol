@@ -1,0 +1,83 @@
+{% from "_report_matrix.html" import percent, section_heading, member_headings, member_rows %}
+{% set marks = {'P': ('Attended', 'for'), 'E': ('Excused absence', 'excused'),
+                'A': ('Unexcused absence', 'against'), 'S': ('Scheduled', 'missing')} %}
+{% set has_scheduled = report.meetings|selectattr('scheduled')|list %}
+<section class="panel reporting-panel" aria-labelledby="reporting-matrix-title">
+  <div class="panel-heading report-header">
+    <h2 id="reporting-matrix-title">Attendance</h2>
+    {% if report.meetings %}
+      <ul class="report-legend" aria-label="Attendance legend">
+        {% for code, (label, appearance) in marks.items() %}
+          {% if code != 'S' or has_scheduled %}
+            <li><span class="report-ballot report-ballot-{{ appearance }}">{{ code }}</span> {{ label }}</li>
+          {% endif %}
+        {% endfor %}
+        <li><span class="report-cell-empty">—</span> Outside roster</li>
+      </ul>
+    {% endif %}
+  </div>
+  {% if report.meetings %}
+    {% set columns = report.meetings|length %}
+    <div class="table-scroll report-scroll" tabindex="0" role="region" aria-label="Attendance matrix" aria-describedby="report-scroll-hint">
+      <table class="report-matrix">
+        <thead>
+          <tr class="report-event-heading">
+            <th scope="row" colspan="3" class="report-left report-span">Meeting</th>
+            {% for result in report.meetings %}
+              {% set local = result.meeting.meeting_at.astimezone(london) %}
+              <th scope="col" class="report-event-cell{% if loop.index is odd %} report-stripe{% endif %}">
+                <time datetime="{{ local.isoformat() }}">{{ local.strftime('%d %b %Y') }}<br>{{ local.strftime('%H:%M') }}</time>
+              </th>
+            {% endfor %}
+          </tr>
+          <tr class="report-event-heading">
+            <th scope="row" colspan="3" class="report-left report-span">Type</th>
+            {% for result in report.meetings %}
+              <td class="report-event-cell{% if loop.index is odd %} report-stripe{% endif %}">
+                {{ meeting_types[result.meeting.meeting_type] }}
+                {% if result.scheduled %}<br><small>Scheduled</small>{% endif %}
+              </td>
+            {% endfor %}
+          </tr>
+          {{ member_headings('Rate', columns) }}
+        </thead>
+        {% call(cell) member_rows(report.members, columns) %}
+          {% if cell %}
+            {% set label, appearance = marks[cell] %}
+            <span class="report-ballot report-ballot-{{ appearance }}" title="{{ label }}">{{ cell }}</span>
+          {% else %}
+            <span class="report-cell-empty" title="Outside the saved roster">—</span>
+          {% endif %}
+        {% endcall %}
+        <tbody class="report-statistics">
+          {{ section_heading('Attendance statistics', columns) }}
+          {% for key, label in [('eligible', 'Eligible members'), ('attended', 'Attended'),
+                                ('excused', 'Excused absences'), ('absent', 'Unexcused absences'), ('rate', 'Attendance rate')] %}
+            <tr>
+              <th scope="row" class="report-left">{{ label }}</th>
+              <td class="report-fund-year"></td>
+              <td class="report-rate"{% if key == 'rate' %} title="Overall attendance across meetings that have started"{% endif %}>
+                {% if key == 'rate' %}{{ percent(report.totals.rate) }}{% endif %}
+              </td>
+              {% for result in report.meetings %}
+                <td class="report-event-cell">
+                  {% if key == 'eligible' %}{{ result.eligible }}
+                  {% elif result.scheduled %}—
+                  {% elif key == 'rate' %}{{ percent(result.totals.rate) }}
+                  {% else %}{{ result.totals|attr(key) }}
+                  {% endif %}
+                </td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="report-notes">
+      <p id="report-scroll-hint">Scroll to see all meetings and totals.</p>
+      <p>Attendance rates use the saved rosters of meetings that have started. Excused absences count toward the eligible total.</p>
+    </div>
+  {% else %}
+    <div class="empty-state"><p>No meetings recorded for {{ year }}.</p></div>
+  {% endif %}
+</section>

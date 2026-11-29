@@ -1,0 +1,45 @@
+<section class="panel reporting-panel" aria-labelledby="pitch-results-title">
+  <div class="panel-heading report-header">
+    <h2 id="pitch-results-title">Pitch results</h2>
+    {% if report %}
+      <p>{{ report.pitch.asset.display_name }}
+        {% if report.pitch.side %} · {{ report.pitch.side }}{% endif %}
+        {% if report.pitch.recorded_date %}
+          · <time datetime="{{ report.pitch.recorded_date.isoformat() }}">{{ report.pitch.recorded_date.strftime('%d %b %Y') }}</time>
+        {% endif %}
+      </p>
+    {% endif %}
+  </div>
+  {% if report and report.ballots %}
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Member ballots">
+      <table class="pitch-results-table">
+        <thead><tr>
+          <th scope="col">Member</th>
+          <th scope="col">Vote recorded (London)</th>
+          <th scope="col">Vote result</th>
+          <th scope="col">Reason</th>
+          <th scope="col">Feedback</th>
+        </tr></thead>
+        <tbody>
+          {% for ballot in report.ballots %}
+            <tr>
+              <th scope="row">{{ ballot.name }}</th>
+              <td>
+                {% if ballot.recorded_at %}
+                  <time datetime="{{ ballot.recorded_at.isoformat() }}">{{ ballot.recorded_at.strftime('%d %b %Y, %H:%M:%S') }}</time>
+                {% else %}—{% endif %}
+              </td>
+              <td>{{ ballot.vote }}</td>
+              <td class="ballot-text">{{ ballot.reason or '—' }}</td>
+              <td class="ballot-text">{{ ballot.feedback or '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif report %}
+    <p class="panel-message">No members or ballots are recorded for this pitch.</p>
+  {% else %}
+    <p class="panel-message">No pitches recorded for {{ year }}.</p>
+  {% endif %}
+</section>

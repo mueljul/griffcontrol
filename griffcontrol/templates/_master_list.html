@@ -1,0 +1,68 @@
+{% from "_report_matrix.html" import percent %}
+<section class="panel reporting-panel" aria-labelledby="reporting-matrix-title">
+  <div class="panel-heading report-header">
+    <h2 id="reporting-matrix-title">Master List</h2>
+    {% if report %}<p class="master-list-count">{{ report|length }} active {{ 'member' if report|length == 1 else 'members' }}</p>{% endif %}
+  </div>
+  {% if report %}
+    <div class="table-scroll report-scroll" tabindex="0" role="region" aria-label="Active members and participation"
+      aria-describedby="master-participation-notes">
+      <table class="master-list">
+        <thead>
+          <tr>
+            <th scope="col" class="master-member">Member</th>
+            <th scope="col">Enrolled {{ g.academic_year }}</th>
+            <th scope="col">Attendance</th>
+            <th scope="col">Unexcused absences</th>
+            <th scope="col">Voting participation</th>
+            <th scope="col">Fund function</th>
+            <th scope="col">Sector</th>
+            <th scope="col">Covering</th>
+            <th scope="col">Exec Function</th>
+            <th scope="col">Fund Year</th>
+            <th scope="col">Tenure status</th>
+            <th scope="col">Course</th>
+            <th scope="col">Sex</th>
+            <th scope="col">First academic year</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for entry, stats in report %}
+            {% set member = entry.Member %}
+            <tr>
+              <th scope="row" class="master-member">
+                <a href="{{ url_for('control.edit_member', member_id=member.member_id, year=year, _anchor='tenure-' ~ entry.member_year_id) }}">{{ member.name }}</a>
+                {% if member.email %}<small>{{ member.email }}</small>{% endif %}
+              </th>
+              <td><span class="status{% if entry.currently_enrolled %} status-active{% endif %}">{{ 'Yes' if entry.currently_enrolled else 'No' }}</span></td>
+              <td class="master-stat">
+                <strong>{{ percent(stats.attendance.rate) }}</strong>
+                {% if stats.attendance.eligible %}<small>{{ stats.attendance.attended }} of {{ stats.attendance.eligible }}</small>{% endif %}
+              </td>
+              <td class="master-stat">{{ stats.attendance.absent }}</td>
+              <td class="master-stat">
+                <strong>{{ percent(stats.voting.rate) }}</strong>
+                {% if stats.voting.required %}<small>{{ stats.voting.submitted }} of {{ stats.voting.required }}</small>{% endif %}
+              </td>
+              <td>{{ entry.fund_function or '—' }}</td>
+              <td class="coverage-cell">{{ entry.sector or '—' }}</td>
+              <td class="coverage-cell covering-cell">{{ entry.covering or '—' }}</td>
+              <td class="coverage-cell">{{ (entry.exec_function if entry.fund_function == 'Executive' else none) or '—' }}</td>
+              <td>{{ entry.fund_tenure if entry.fund_tenure is not none else '—' }}</td>
+              <td>{{ entry.tenure_status or '—' }}</td>
+              <td>{{ entry.course_name or '—' }}{% if member.course_status %}<small>{{ member.course_status }}</small>{% endif %}</td>
+              <td>{{ member.gender or '—' }}</td>
+              <td>{{ (member.first_academic_year or '')|replace('-', '/') or '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="report-notes" id="master-participation-notes">
+      <p>Attendance uses saved rosters for meetings that have started. Excused absences count toward the eligible total.</p>
+      <p>Voting participation includes abstentions and covers eligible pitches once voting opens. Legacy pitches without a roster use recorded ballots and no-vote entries.</p>
+    </div>
+  {% else %}
+    <div class="empty-state"><p>No active members for {{ year }}.</p></div>
+  {% endif %}
+</section>

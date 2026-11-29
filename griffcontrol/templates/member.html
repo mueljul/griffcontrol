@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% from "_forms.html" import field, csrf %}
+{% set editing = member is defined and member %}
+{% set archived = editing and member.archived_at %}
+{% macro coverage_fields(form, prefix) %}
+  {{ field(form.sector, field_id=prefix ~ "-sector") }}
+  {{ field(form.covering, field_id=prefix ~ "-covering") }}
+  <div data-exec-function{% if form.fund_function.data != 'e' %} hidden{% endif %}>
+    {{ field(form.exec_function, field_id=prefix ~ "-exec-function") }}
+  </div>
+{% endmacro %}
+{% macro tenure_fields(form, prefix) %}
+  {{ field(form.fund_function, field_id=prefix ~ "-fund-function") }}
+  {{ field(form.fund_tenure, field_id=prefix ~ "-fund-tenure") }}
+  {{ field(form.identity_status, field_id=prefix ~ "-status") }}
+  {{ coverage_fields(form, prefix) }}
+  {{ field(form.note, field_id=prefix ~ "-notes") }}
+{% endmacro %}
+{% block title %}{{ member.name if editing else "Add member" }}{% endblock %}
+{% block content %}
+  <div class="member-content">
+    <a class="back-link" href="{{ url_for('control.members') }}">Back to members</a>
+    <div class="page-heading member-heading">
+      <h1>{{ member.name if editing else "Add member" }}</h1>
+    </div>
+
+    <section class="panel form-panel" aria-labelledby="profile-title">
+      <div class="panel-heading"><h2 id="profile-title">Member details</h2></div>
+      <form method="post" class="panel-form">
+        {{ csrf() }}
+        <fieldset {% if archived %}disabled{% endif %}>
+          <div class="form-grid">
+            {{ field(profile.name, "name") }}
+            {{ field(profile.email, "email") }}
+            {{ field(profile.course_id) }}
+            {{ field(profile.first_academic_year) }}
+            {{ field(profile.gender) }}
+            {{ field(profile.course_status) }}
+            {% if editing %}
+              <div class="form-field">
+                <label for="member-status">Status</label>
+                <input id="member-status" class="form-field-control" value="{{ current_status }}" readonly>
+              </div>
+              {% if can_change_privilege %}
+                {{ field(profile.privilege) }}
+              {% else %}
+                <div class="form-field">
+                  <label for="member-privilege">Privilege</label>
+                  <input id="member-privilege" class="form-field-control" value="{{ privilege }}" readonly>
+                </div>
+              {% endif %}
+            {% endif %}
+            {{ field(profile.identity_note) }}
+          </div>
+          {% if not editing %}
+            <div class="enrollment-fields">
+              <h3>Tenure</h3>
+              <div class="form-grid">
+                {{ field(profile.enrolment_year) }}
+                {{ field(profile.fund_function) }}
+                {{ field(profile.fund_tenure) }}
+                {{ coverage_fields(profile, "initial-tenure") }}
+                {{ field(profile.enrolment_note) }}
+              </div>
+            </div>
+          {% endif %}
+          {% if not archived %}
+            <div class="form-actions"><button type="submit" class="button button-primary">{{ "Modify details" if editing else "Add member" }}</button></div>
+          {% endif %}
+        </fieldset>
+      </form>
+    </section>
+
+    {% if editing %}
+      <section class="panel form-panel" aria-labelledby="sign-in-access">
+        <div class="panel-heading"><h2 id="sign-in-access">Sign-in access</h2></div>
+        <div class="panel-form">
+          {% if can_manage_access %}
+            <form action="{{ url_for('control.member_password_link', member_id=member.member_id) }}" method="post">
+              {{ csrf() }}
+              <p>{{ 'This member has a password. Create a private link if they need to reset it.' if account_configured
+                   else 'Create a private link so this member can set their password and sign in.' }}</p>
+              <div class="form-actions">
+                <button class="button button-secondary" type="submit">{{ 'Create reset link' if account_configured else 'Create setup link' }}</button>
+              </div>
+            </form>
+          {% elif current_status != 'Active' %}
+            <p>Sign-in requires an active enrolment in the current academic year.</p>
+          {% else %}
+            <p>A Superadmin manages password links for administrator accounts.</p>
+          {% endif %}
+        </div>
+      </section>
+
+      <section id="member-tenure" class="panel form-panel" aria-labelledby="tenure-title">
+        <div class="panel-heading tenure-heading">
+          <h2 id="tenure-title">Tenure</h2>
+          <div class="tenure-tools">
+          {% if enrolled_years %}
+            <form class="year-form" method="get" action="{{ url_for('control.edit_member', member_id=member.member_id, _anchor='member-tenure') }}">
+              <label for="year-lookup">View tenure for</label>
+              <select id="year-lookup" name="year" data-submit-on-change>
+                {% for year in enrolled_years %}
+                  <option value="{{ year }}"{% if year == lookup_year %} selected{% endif %}>{{ year }}</option>
+                {% endfor %}
+              </select>
+              <button type="submit" class="button button-secondary">View</button>
+            </form>
+          {% endif %}
+          </div>
+        </div>
+        {% for tenure_id, year, tenure in tiles %}
+          <section class="tenure-tile" id="tenure-{{ tenure_id }}" aria-labelledby="tenure-title-{{ tenure_id }}">
+            <h3 id="tenure-title-{{ tenure_id }}">{{ year }}</h3>
+            <form method="post" action="{{ url_for('control.save_tenure', member_id=member.member_id, tenure_id=tenure_id, year=selected_year) }}">
+              {{ csrf() }}
+              <fieldset {% if archived %}disabled{% endif %}>
+                <div class="form-grid">{{ tenure_fields(tenure, "tenure-" ~ tenure_id) }}</div>
+                {% if not archived %}
+                  <div class="form-actions"><button type="submit" class="button button-primary">Modify enrolment</button></div>
+                {% endif %}
+              </fieldset>
+            </form>
+          </section>
+        {% endfor %}
+      </section>
+
+      {% if not archived %}
+        <section id="new-enrolment" class="panel form-panel enrolment-panel" aria-labelledby="new-enrolment-title">
+          <div class="panel-heading"><h2 id="new-enrolment-title">New enrolment</h2></div>
+          {% if enrolment.academic_year.choices|length > 1 %}
+            <form method="post" action="{{ url_for('control.enrol_member', member_id=member.member_id, year=selected_year) }}" class="panel-form">
+              {{ csrf() }}
+              <div class="form-grid">
+                {{ field(enrolment.academic_year, field_id="enrolment-year") }}
+                {{ tenure_fields(enrolment, "enrolment") }}
+              </div>
+              <div class="form-actions"><button type="submit" class="button button-enrolment">Add enrolment</button></div>
+            </form>
+          {% else %}
+            <p class="panel-message">No academic years are available for a new enrolment.</p>
+            {% for error in enrolment.academic_year.errors %}<p class="panel-message input-error">{{ error }}</p>{% endfor %}
+          {% endif %}
+        </section>
+      {% endif %}
+    {% endif %}
+
+    {% if action %}
+      <section class="panel form-panel removal-panel" aria-labelledby="member-removal-title">
+        <div class="panel-heading">
+          <h2 id="member-removal-title">{{ "Archive member" if action == "archive" else "Delete member" }}</h2>
+        </div>
+        <form method="post" action="{{ url_for('control.remove_member', member_id=member.member_id) }}" class="panel-form">
+          {{ csrf() }}
+          {{ confirm.action(value=action) }}
+          <p>{% if action == "archive" %}Archiving sets this member’s status to Archived and preserves their details and tenure history.
+          {% else %}This permanently deletes the member, their account, and their tenure records.{% endif %}</p>
+          {% for error in confirm.action.errors %}<span class="input-error">{{ error }}</span>{% endfor %}
+          <label class="checkbox-label">{{ confirm.confirmed() }} I confirm this action</label>
+          {% for error in confirm.confirmed.errors %}<span class="input-error">{{ error }}</span>{% endfor %}
+          <div class="form-actions"><button class="button button-danger" type="submit">{{ "Archive member" if action == "archive" else "Delete member" }}</button></div>
+        </form>
+      </section>
+    {% endif %}
+  </div>
+{% endblock %}

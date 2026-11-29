@@ -1,0 +1,255 @@
+const clock = document.querySelector("[data-clock-time]");
+if (clock) {
+  const clockDate = document.querySelector("[data-clock-date]");
+  const timeFormat = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  });
+  const dateFormat = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London", day: "2-digit", month: "long", year: "numeric"
+  });
+  function updateClock() {
+    const now = new Date();
+    clock.textContent = timeFormat.format(now);
+    clockDate.textContent = dateFormat.format(now);
+    clock.closest("time").dateTime = now.toISOString();
+  }
+  updateClock();
+  window.setInterval(updateClock, 1000);
+}
+
+const memberNav = document.querySelector("[data-member-nav]");
+if (memberNav) {
+  const sectionLinks = Array.from(memberNav.querySelectorAll("a[href*='#']"));
+  function updateMemberNav() {
+    const hash = window.location.hash;
+    const section = hash.startsWith("#ballot-history-") ? "#voting-history" : hash;
+    const current = sectionLinks.find(link => link.hash === section) ?? sectionLinks[0];
+    for (const link of sectionLinks) {
+      if (link === current) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    }
+  }
+  updateMemberNav();
+  window.addEventListener("hashchange", updateMemberNav);
+}
+
+for (const select of document.querySelectorAll("select[data-submit-on-change]")) {
+  select.addEventListener("change", () => select.form.requestSubmit());
+}
+
+for (const execFunction of document.querySelectorAll("[data-exec-function]")) {
+  const input = execFunction.querySelector("input");
+  const fundFunction = input.form.elements.fund_function;
+  function syncExecFunction() {
+    const executive = fundFunction.value === "e";
+    execFunction.hidden = !executive;
+    input.disabled = !executive;
+  }
+  fundFunction.addEventListener("change", syncExecFunction);
+  syncExecFunction();
+}
+
+const pitchRefresh = document.querySelector("[data-pitch-refresh]");
+if (pitchRefresh) {
+  const delay = Math.min(Number(pitchRefresh.dataset.pitchRefresh), 2_147_483_647);
+  window.setTimeout(function refreshPitches() {
+    if (document.activeElement?.closest(".pitch-filters")) {
+      window.setTimeout(refreshPitches, 5000);
+      return;
+    }
+    window.location.reload();
+  }, delay);
+}
+
+const memberRoster = document.querySelector("[data-member-roster]");
+if (memberRoster) {
+  const form = memberRoster.form;
+  const year = form.elements[memberRoster.dataset.yearField];
+  const submit = form.querySelector('button[type="submit"]');
+  const members = memberRoster.querySelector("[data-roster-members]");
+  const errors = memberRoster.querySelector("[data-roster-errors]");
+  const failure = memberRoster.querySelector("[data-roster-failure]");
+  let rosterRequest;
+
+  async function loadEligibleMembers() {
+    rosterRequest?.abort();
+    const controller = new AbortController();
+    rosterRequest = controller;
+    submit.disabled = true;
+    failure.hidden = true;
+    members.setAttribute("aria-busy", "true");
+    members.textContent = "Loading eligible members…";
+    errors.textContent = "";
+    const url = new URL(memberRoster.dataset.memberRoster, window.location.origin);
+    url.searchParams.set("year", year.value);
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok || response.redirected) throw new Error("Could not load members");
+      const roster = await response.text();
+      if (controller.signal.aborted) return;
+      members.innerHTML = roster;
+      submit.disabled = false;
+    } catch {
+      if (controller.signal.aborted) return;
+      members.textContent = "";
+      failure.hidden = false;
+    } finally {
+      if (!controller.signal.aborted) members.removeAttribute("aria-busy");
+    }
+  }
+
+  year.addEventListener("change", loadEligibleMembers);
+  memberRoster.querySelector("[data-roster-retry]").addEventListener("click", loadEligibleMembers);
+}
+
+const assetConfirmation = document.querySelector("[data-asset-confirmation]");
+if (assetConfirmation) {
+  function updateAssetConfirmation() {
+    assetConfirmation.setCustomValidity(assetConfirmation.checked ? "" : assetConfirmation.dataset.assetConfirmation);
+  }
+  assetConfirmation.addEventListener("invalid", updateAssetConfirmation);
+  assetConfirmation.addEventListener("change", updateAssetConfirmation);
+  assetConfirmation.form.elements.asset_id.addEventListener("change", () => {
+    assetConfirmation.checked = false;
+    updateAssetConfirmation();
+  });
+}
+
+for (const confirmation of document.querySelectorAll("[data-confirm-ticker]")) {
+  const ticker = confirmation.form.elements[confirmation.dataset.confirmTicker];
+  ticker.addEventListener("input", () => { confirmation.checked = false; });
+}
+
+for (const row of document.querySelectorAll("[data-attendance-row]")) {
+  const attended = row.querySelector("[data-attended]");
+  const absenceFields = row.querySelectorAll("[data-absence-field]");
+  function updateAbsenceFields() {
+    for (const field of absenceFields) field.disabled = attended.checked;
+  }
+  attended.addEventListener("change", updateAbsenceFields);
+  updateAbsenceFields();
+}
+
+const pitchingMembers = document.querySelector("[data-pitching-members]");
+if (pitchingMembers) {
+  const search = pitchingMembers.querySelector('input[type="search"]');
+  const selected = pitchingMembers.querySelector("[data-pitching-selected]");
+  const results = pitchingMembers.querySelector("[data-pitching-results]");
+  const status = pitchingMembers.querySelector("[role=status]");
+  const errors = pitchingMembers.querySelector("#pitching-member-errors");
+  const yearField = pitchingMembers.form.elements[pitchingMembers.dataset.pitchingYearField];
+  let timer;
+  let searchRequest;
+
+  function pitchingYear() {
+    return yearField ? yearField.value : pitchingMembers.dataset.pitchingYear;
+  }
+
+  function updatePitchingValidity() {
+    search.setCustomValidity(selected.childElementCount ? "" : "Add at least one pitching member.");
+  }
+
+  function clearPitchingSearch(message = "") {
+    window.clearTimeout(timer);
+    searchRequest?.abort();
+    results.replaceChildren();
+    status.textContent = message;
+  }
+
+  async function findPitchingMembers(query) {
+    const controller = new AbortController();
+    searchRequest = controller;
+    status.textContent = "Searching enrolled members…";
+    const url = new URL(pitchingMembers.dataset.pitchingMembers, window.location.origin);
+    url.searchParams.set("q", query);
+    url.searchParams.set("year", pitchingYear());
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok || response.redirected) throw new Error("Could not search members");
+      const matches = await response.text();
+      if (controller.signal.aborted) return;
+      results.innerHTML = matches;
+      const selectedIds = new Set(Array.from(selected.children, row => row.dataset.pitchMember));
+      for (const row of results.children) {
+        if (selectedIds.has(row.dataset.pitchMember)) {
+          const add = row.querySelector("button");
+          add.disabled = true;
+          add.textContent = "Selected";
+          add.removeAttribute("aria-label");
+        }
+      }
+      status.textContent = results.childElementCount ? "" : "No matching enrolled members.";
+    } catch {
+      if (!controller.signal.aborted) status.textContent = "The member search failed. Try typing again.";
+    }
+  }
+
+  search.addEventListener("input", () => {
+    clearPitchingSearch();
+    const query = search.value.trim();
+    if (query) timer = window.setTimeout(() => findPitchingMembers(query), 200);
+  });
+  search.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === "ArrowDown") {
+      event.preventDefault();
+      results.querySelector("button:not(:disabled)")?.focus();
+    } else if (event.key === "Escape") {
+      clearPitchingSearch();
+    }
+  });
+
+  pitchingMembers.addEventListener("click", event => {
+    const button = event.target.closest("[data-pitch-member-action]");
+    if (!button) return;
+    const row = button.closest("[data-pitch-member]");
+    const name = row.querySelector("[data-pitch-member-name]").textContent;
+    const removing = row.parentElement === selected;
+    if (removing) {
+      row.remove();
+    } else {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "pitching_member_ids";
+      input.value = row.dataset.pitchMember;
+      row.append(input);
+      button.textContent = "Remove";
+      button.setAttribute("aria-label", `Remove ${name}`);
+      selected.append(row);
+    }
+    search.value = "";
+    clearPitchingSearch(`${name} ${removing ? "removed" : "added"}.`);
+    errors.textContent = "";
+    updatePitchingValidity();
+    search.focus();
+  });
+
+  yearField?.addEventListener("change", () => {
+    const hadSelections = selected.childElementCount > 0;
+    selected.replaceChildren();
+    search.value = "";
+    search.disabled = !pitchingYear();
+    clearPitchingSearch();
+    errors.textContent = "";
+    if (hadSelections) status.textContent = "Academic year changed. Select pitching members for this year.";
+    updatePitchingValidity();
+  });
+  updatePitchingValidity();
+}
+
+
+const passwordSetup = document.querySelector("[data-password-setup]");
+if (passwordSetup) {
+  if (location.hash) {
+    passwordSetup.elements.token.value = location.hash.slice(1);
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  if (!passwordSetup.elements.token.value) {
+    passwordSetup.hidden = true;
+    document.querySelector("[data-password-link-missing]").hidden = false;
+  }
+}
+
+const privateLink = document.querySelector("[data-private-link]");
+if (privateLink) {
+  privateLink.addEventListener("focus", () => privateLink.select());
+}

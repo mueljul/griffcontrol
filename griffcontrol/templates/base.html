@@ -1,0 +1,89 @@
+{% from "_brand.html" import brand %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Control Center{% endblock %} | Griffcontrol</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+{% set member_view = request.blueprint == 'member_portal' %}
+{% set app_view = (g.admin and request.blueprint == 'control') or member_view %}
+<body class="{% if app_view %}workspace{% else %}sign-in-page{% endif %}{% if request.endpoint == 'auth.login' %} sign-in-page-branded{% endif %}">
+{% if app_view %}
+  {% set pitch_page = request.endpoint in ('control.pitch_station', 'control.edit_pitch', 'control.new_pitch') %}
+  {% set asset_page = request.endpoint in ('control.assets', 'control.new_asset', 'control.edit_asset') %}
+  {% set meeting_page = request.endpoint in ('control.meetings', 'control.new_meeting', 'control.edit_meeting') %}
+  {% set log_page = request.endpoint == 'control.audit_log' %}
+  <aside class="sidebar">
+    {{ brand(url_for('member_portal.index' if member_view else 'control.index')) }}
+    {% if member_view %}
+      <nav class="nav" aria-label="Member area" data-member-nav>
+        <a class="nav-link" href="{{ url_for('member_portal.index', _anchor='vote-now') }}" aria-current="location"><span class="nav-icon pitch-icon" aria-hidden="true"></span> Vote now</a>
+        <a class="nav-link" href="{{ url_for('member_portal.index', _anchor='profile') }}"><span class="nav-icon members-icon" aria-hidden="true"></span> My details</a>
+        <a class="nav-link" href="{{ url_for('member_portal.index', _anchor='voting-history') }}"><span class="nav-icon log-icon" aria-hidden="true"></span> Voting history</a>
+        <a class="nav-link" href="{{ url_for('member_portal.index', _anchor='results') }}"><span class="nav-icon reporting-icon" aria-hidden="true"></span> Pitch results</a>
+        {% if g.admin %}<a class="nav-link" href="{{ url_for('control.index') }}">Control Center</a>{% endif %}
+      </nav>
+    {% else %}
+    <nav class="nav" aria-label="Control Center">
+      <a class="nav-link" href="{{ url_for('control.index') }}"
+         {% if request.endpoint == 'control.index' %}aria-current="page"{% endif %}>
+        <span class="nav-icon overview-icon" aria-hidden="true"></span> Overview
+      </a>
+      <a class="nav-link" href="{{ url_for('control.members') }}"
+         {% if request.endpoint in ('control.members', 'control.edit_member', 'control.new_member', 'control.member_password_link') %}aria-current="page"{% endif %}>
+        <span class="nav-icon members-icon" aria-hidden="true"></span> Members
+      </a>
+      <a class="nav-link" href="{{ url_for('control.pitch_station') }}"
+         {% if pitch_page %}aria-current="page"{% endif %}>
+        <span class="nav-icon pitch-icon" aria-hidden="true"></span> Pitch Station
+      </a>
+      <a class="nav-link" href="{{ url_for('control.assets') }}"
+         {% if asset_page %}aria-current="page"{% endif %}>
+        <span class="nav-icon assets-icon" aria-hidden="true"></span> Assets
+      </a>
+      <a class="nav-link" href="{{ url_for('control.meetings') }}"
+         {% if meeting_page %}aria-current="page"{% endif %}>
+        <span class="nav-icon meetings-icon" aria-hidden="true"></span> Meetings
+      </a>
+      <a class="nav-link" href="{{ url_for('control.reporting') }}"
+         {% if request.endpoint == 'control.reporting' %}aria-current="page"{% endif %}>
+        <span class="nav-icon reporting-icon" aria-hidden="true"></span> Reporting
+      </a>
+      {% if g.admin.privilege == 'Superadmin' %}
+        <a class="nav-link" href="{{ url_for('control.audit_log') }}"
+           {% if log_page %}aria-current="page"{% endif %}>
+          <span class="nav-icon log-icon" aria-hidden="true"></span> Log
+        </a>
+      {% endif %}
+      {% if g.member %}<a class="nav-link" href="{{ url_for('member_portal.index') }}">Member area</a>{% endif %}
+    </nav>
+    {% endif %}
+  </aside>
+  <div class="workspace-main">
+    <header class="topbar">
+      <div class="account">
+        {% set person = g.member if member_view else g.admin %}
+        <span class="avatar account-avatar" aria-hidden="true">{{ person.name[:1] }}</span>
+        <span><strong>{{ person.name }}</strong><span class="account-role">{{ 'Member' if member_view else person.privilege }}</span></span>
+      </div>
+      <form action="{{ url_for('auth.logout') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="button button-text" type="submit">Sign out</button>
+      </form>
+    </header>
+{% endif %}
+    <main class="{% if app_view %}content{% else %}sign-in-content{% endif %}">
+      {% for category, message in get_flashed_messages(with_categories=true) %}
+        <div class="notice notice-{{ category }}" role="{% if category == 'error' %}alert{% else %}status{% endif %}">{{ message }}</div>
+      {% endfor %}
+      {% block content %}{% endblock %}
+    </main>
+    <footer class="app-footer">© Julien Mueller 2026</footer>
+{% if app_view %}
+  </div>
+{% endif %}
+</body>
+</html>

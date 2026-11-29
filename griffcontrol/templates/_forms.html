@@ -1,0 +1,17 @@
+{% macro field(input, autocomplete=none, field_id=none) %}
+  {% set field_id = field_id or input.id %}
+  {% set field_class = "form-field-control" + (" invalid" if input.errors else "") %}
+  <div class="form-field{% if input.type == 'TextAreaField' %} form-field-wide{% endif %}">
+    <label for="{{ field_id }}">{{ input.label.text }}</label>
+    {% if autocomplete %}
+      {{ input(id=field_id, class_=field_class, autocomplete=autocomplete, aria_invalid="true" if input.errors else "false") }}
+    {% else %}
+      {{ input(id=field_id, class_=field_class, aria_invalid="true" if input.errors else "false") }}
+    {% endif %}
+    {% for error in input.errors %}<span class="input-error">{{ error }}</span>{% endfor %}
+  </div>
+{% endmacro %}
+
+{% macro csrf() %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{% endmacro %}

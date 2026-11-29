@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Log{% endblock %}
+{% macro log_url(number=1, column=sort, order=direction) -%}
+  {{ url_for('control.audit_log', page=number, sort=column, direction=order, **filters) }}
+{%- endmacro %}
+{% block content %}
+  <div class="page-heading">
+    <h1>Log</h1>
+  </div>
+  <section class="panel" aria-label="Audit log">
+    <form class="log-filters" method="get" action="{{ url_for('control.audit_log') }}" aria-label="Filter log">
+      <input type="hidden" name="sort" value="{{ sort }}">
+      <input type="hidden" name="direction" value="{{ direction }}">
+      {% for key, label, kind in [('admin', 'Actor', 'search'), ('action', 'Action', 'search'),
+                                  ('table_name', 'Table', 'search'), ('date_from', 'Created from', 'date'),
+                                  ('date_to', 'Created through', 'date')] %}
+        <div class="log-filter">
+          <label for="log-{{ key }}">{{ label }}</label>
+          <input id="log-{{ key }}" name="{{ key }}" type="{{ kind }}" value="{{ filters[key] }}"
+            {% if kind == 'search' %}maxlength="200"{% endif %}
+            {% if key in errors %}aria-invalid="true" aria-describedby="log-{{ key }}-error"{% endif %}>
+          {% if key in errors %}<span id="log-{{ key }}-error" class="input-error">{{ errors[key] }}</span>{% endif %}
+        </div>
+      {% endfor %}
+      <div class="log-filter-actions">
+        <button class="button button-secondary" type="submit">Filter</button>
+        <button class="button button-primary" type="submit" formaction="{{ url_for('control.download_audit_log') }}">Download XLSX</button>
+        {% if filters.values()|select|list %}
+          <a class="button button-text" href="{{ url_for('control.audit_log', sort=sort, direction=direction) }}">Clear</a>
+        {% endif %}
+      </div>
+    </form>
+    {% if page and page.items %}
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Log entries">
+        <table class="log-table">
+          <thead><tr>
+            {% for key, label in sort_columns.items() %}
+              <th scope="col"{% if key == sort %} aria-sort="{{ 'ascending' if direction == 'asc' else 'descending' }}"{% endif %}>
+                <a class="sort-link" href="{{ log_url(column=key, order='desc' if (key == sort and direction == 'asc') or (key != sort and key == 'created') else 'asc') }}">
+                  {{ label }}<span class="sort-mark" aria-hidden="true"></span>
+                </a>
+              </th>
+            {% endfor %}
+            <th scope="col">Changes</th>
+          </tr></thead>
+          <tbody>
+            {% for entry in page.items %}
+              {% set local = entry.date_created.astimezone(london) %}
+              <tr>
+                <td class="log-date">
+                  <time datetime="{{ local.isoformat() }}">{{ local.strftime('%d %b %Y') }}<small>{{ local.strftime('%H:%M:%S %Z') }}</small></time>
+                </td>
+                <th scope="row">{{ entry.audit_id }}</th>
+                <td>{{ entry.admin_name or entry.actor_name or entry.database_role or '—' }}</td>
+                <td>{{ entry.action }}</td>
+                <td>{{ entry.table_name }}</td>
+                <td class="log-record">
+                  {% if entry.record_key is mapping %}
+                    <dl>{% for key, value in entry.record_key|dictsort %}<div><dt>{{ key }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+                  {% else %}{{ entry.record_key }}{% endif %}
+                </td>
+                <td class="log-source">{{ entry.source }}</td>
+                <td>
+                  <details class="log-changes">
+                    <summary>View <span class="sr-only">changes for entry {{ entry.audit_id }}</span></summary>
+                    <pre>{{ entry.changes|tojson(indent=2) }}</pre>
+                  </details>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <footer class="table-footer">
+        <span>Showing {{ page.first }}–{{ page.last }} of {{ page.total }} {{ 'entry' if page.total == 1 else 'entries' }}</span>
+        {% if page.pages > 1 %}
+          <nav class="pagination" aria-label="Log pages">
+            {% if page.has_prev %}
+              <a class="button button-secondary" href="{{ log_url(1) }}">First</a>
+              <a class="button button-secondary" href="{{ log_url(page.prev_num) }}">Previous</a>
+            {% endif %}
+            <span>Page {{ page.page }} of {{ page.pages }}</span>
+            {% if page.has_next %}
+              <a class="button button-secondary" href="{{ log_url(page.next_num) }}">Next</a>
+              <a class="button button-secondary" href="{{ log_url(page.pages) }}">Last</a>
+            {% endif %}
+          </nav>
+        {% endif %}
+      </footer>
+    {% elif page %}
+      <div class="empty-state">
+        {% if page.total %}
+          <p>No log entries on this page.</p>
+          <a href="{{ log_url() }}">Go to the first page</a>
+        {% elif filters.values()|select|list %}<p>No log entries match these filters.</p>
+        {% else %}<p>No log entries recorded.</p>{% endif %}
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

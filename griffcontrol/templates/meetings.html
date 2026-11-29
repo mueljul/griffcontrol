@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Meetings{% endblock %}
+{% block content %}
+  <div class="page-heading meeting-heading">
+    <h1>Meetings</h1>
+    <a class="button button-primary" href="{{ url_for('control.new_meeting') }}">New meeting</a>
+  </div>
+  <section class="panel" aria-label="Meetings list">
+    {% if page.items %}
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Meeting records">
+        <table class="meetings-table">
+          <thead>
+            <tr>
+              <th scope="col">Meeting</th><th scope="col">Academic year</th><th scope="col">Type</th>
+              <th scope="col">Participants / Eligible</th><th scope="col" class="action-cell">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for meeting in page.items %}
+              {% set local = meeting.meeting_at.astimezone(london) %}
+              {% set attended, eligible = attendance.get(meeting.meeting_id, (0, 0)) %}
+              <tr>
+                <th scope="row" class="person-detail">
+                  <time datetime="{{ local.isoformat() }}"><strong>{{ local.strftime('%d %b %Y') }}</strong><small>{{ local.strftime('%H:%M %Z') }}</small></time>
+                </th>
+                <td>{{ meeting.academic_year }}</td>
+                <td>{{ meeting_types[meeting.meeting_type] }}</td>
+                <td>{{ attended }} of {{ eligible }}</td>
+                <td class="action-cell"><a class="row-action" href="{{ url_for('control.edit_meeting', meeting_id=meeting.meeting_id) }}">Edit<span class="sr-only"> meeting on {{ local.strftime('%d %b %Y at %H:%M') }}</span></a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <footer class="table-footer">
+        <span>Showing {{ page.first }}–{{ page.last }} of {{ page.total }} {{ 'meeting' if page.total == 1 else 'meetings' }}</span>
+        {% if page.pages > 1 %}
+          <nav class="pagination" aria-label="Meeting pages">
+            {% if page.has_prev %}
+              <a class="button button-secondary" href="{{ url_for('control.meetings', page=1) }}">First</a>
+              <a class="button button-secondary" href="{{ url_for('control.meetings', page=page.prev_num) }}">Previous</a>
+            {% endif %}
+            <span>Page {{ page.page }} of {{ page.pages }}</span>
+            {% if page.has_next %}
+              <a class="button button-secondary" href="{{ url_for('control.meetings', page=page.next_num) }}">Next</a>
+              <a class="button button-secondary" href="{{ url_for('control.meetings', page=page.pages) }}">Last</a>
+            {% endif %}
+          </nav>
+        {% endif %}
+      </footer>
+    {% else %}
+      <div class="empty-state">
+        {% if page.total %}
+          <p>No meetings on this page.</p>
+          <a href="{{ url_for('control.meetings') }}">Go to the first page</a>
+        {% else %}
+          <p>No meetings recorded.</p>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}
