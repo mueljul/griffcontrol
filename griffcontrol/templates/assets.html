@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_pagination.html" import pagination %}
 {% block title %}Assets{% endblock %}
 {% macro assets_url(number=1, column=sort, order=direction) -%}
   {{ url_for('control.assets', page=number, q=query, sort=column, direction=order) }}
@@ -58,19 +59,7 @@
       </div>
       <footer class="table-footer">
         <span>Showing {{ page.first }}–{{ page.last }} of {{ page.total }} {{ 'asset' if page.total == 1 else 'assets' }}</span>
-        {% if page.pages > 1 %}
-          <nav class="pagination" aria-label="Asset pages">
-            {% if page.has_prev %}
-              <a class="button button-secondary" href="{{ assets_url(1) }}">First</a>
-              <a class="button button-secondary" href="{{ assets_url(page.prev_num) }}">Previous</a>
-            {% endif %}
-            <span>Page {{ page.page }} of {{ page.pages }}</span>
-            {% if page.has_next %}
-              <a class="button button-secondary" href="{{ assets_url(page.next_num) }}">Next</a>
-              <a class="button button-secondary" href="{{ assets_url(page.pages) }}">Last</a>
-            {% endif %}
-          </nav>
-        {% endif %}
+        {{ pagination(page, 'Asset pages', 'control.assets', dict(q=query, sort=sort, direction=direction)) }}
       </footer>
     {% else %}
       <div class="empty-state">

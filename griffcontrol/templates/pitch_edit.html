@@ -48,6 +48,7 @@
             {% endif %}
             {{ field(form.begin_voting) }}
             {{ field(form.end_voting) }}
+            <label class="checkbox-label">{{ form.counts_for_compliance() }} {{ form.counts_for_compliance.label.text }}</label>
             {% if pitch %}
               {{ field(form.side) }}
               {{ field(form.pitch_status) }}
@@ -56,7 +57,7 @@
           </div>
           {% include '_pitching_members.html' %}
           {% if not pitch %}
-            {% with roster_year_field=form.effective_year.name %}{% include '_eligible_roster.html' %}{% endwith %}
+            {% with roster_year_field=form.effective_year.name, roster_date_field=form.recorded_date.name %}{% include '_eligible_roster.html' %}{% endwith %}
           {% endif %}
           <div class="form-actions">
             <button class="button button-primary" type="submit">{{ 'Modify pitch' if pitch else 'Add pitch' }}</button>

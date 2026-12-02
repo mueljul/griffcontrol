@@ -2,10 +2,11 @@
 
 CURRENCIES = (
     "USD", "GBP", "EUR", "AUD", "CAD", "CHF", "DKK", "HKD",
-    "HKG", "JPY", "KRW", "PLN", "SEK", "SGD", "ZAR",
+    "HKG", "JPY", "KRW", "PLN", "SEK", "SGD", "ZAR", "TWD",
+    "NZD"
 )
 
-# UK in the legacy workbook maps to GB.
+# UK in the legacy workbook maps to ISO GB.
 COUNTRIES = (
     ("US", "United States"),
     ("GB", "United Kingdom"),
@@ -26,4 +27,6 @@ COUNTRIES = (
     ("SE", "Sweden"),
     ("SG", "Singapore"),
     ("ZA", "South Africa"),
+    ("TW", "Taiwan"),
+    ("NZ", "New Zealand"),
 )

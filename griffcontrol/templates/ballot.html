@@ -3,7 +3,7 @@
 {% block title %}Vote on {{ pitch.asset.display_name }}{% endblock %}
 {% block content %}
   <div class="member-content">
-    <a class="back-link" href="{{ url_for('member_portal.index', _anchor='vote-now') }}">Back to Vote now</a>
+    <a class="back-link" href="{{ url_for('member_portal.index') }}">Back to Vote now</a>
     <header class="page-heading ballot-heading">
       <span class="status status-active">Voting open</span>
       <h1>{{ pitch.side }} {{ pitch.asset.display_name }}</h1>

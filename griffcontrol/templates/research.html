@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_forms.html" import csrf %}
+{% block title %}Research{% endblock %}
+{% block content %}
+  <header class="page-heading"><h1>Research</h1></header>
+  <section class="panel form-panel" aria-labelledby="table-export-title">
+    <div class="panel-heading"><h2 id="table-export-title">Export a database table</h2></div>
+    <form class="panel-form" method="post" action="{{ url_for('control.research.download') }}">
+      {{ csrf() }}
+      <div class="form-field">
+        <label for="research-table">Table</label>
+        <select class="form-field-control" id="research-table" name="table" required>
+          <option value="" selected disabled>Select a table</option>
+          {% for table in tables %}<option value="{{ table }}">{{ table }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="form-actions">
+        <button class="button button-primary" type="submit">Download CSV</button>
+      </div>
+    </form>
+  </section>
+{% endblock %}

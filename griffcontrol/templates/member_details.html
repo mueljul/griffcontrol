@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}My details{% endblock %}
+{% block content %}
+  <header class="page-heading"><h1>My details</h1></header>
+  <section id="profile" class="panel form-panel" aria-labelledby="profile-title">
+    <div class="panel-heading">
+      <h2 id="profile-title">Personal details</h2>
+      <a class="button button-secondary" href="{{ url_for('auth.change_password') }}">Change password</a>
+    </div>
+    <dl class="portal-details panel-form">
+      <div><dt>Name</dt><dd>{{ member.name }}</dd></div>
+      <div><dt>Email</dt><dd>{{ member.email }}</dd></div>
+      <div><dt>Study course</dt><dd>{{ member.course.course_name if member.course else '—' }}</dd></div>
+      <div><dt>Course status</dt><dd>{{ member.course_status or '—' }}</dd></div>
+      <div><dt>First academic year at uni</dt><dd>{{ member.first_academic_year or '—' }}</dd></div>
+      <div><dt>Sex</dt><dd>{{ member.gender or '—' }}</dd></div>
+      <div><dt>Fund status</dt><dd>Active</dd></div>
+    </dl>
+  </section>
+
+  <section class="panel form-panel" aria-labelledby="enrolments-title">
+    <div class="panel-heading"><h2 id="enrolments-title">Fund enrolment history</h2></div>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Fund enrolments">
+      <table>
+        <thead><tr><th scope="col">Academic year</th><th scope="col">Fund function</th><th scope="col">Fund year</th>
+          <th scope="col">Uni year</th><th scope="col">Tenure status</th><th scope="col">Sector</th>
+          <th scope="col">Covering</th><th scope="col">Exec function</th></tr></thead>
+        <tbody>
+          {% for tenure in tenures %}
+            <tr><th scope="row">{{ tenure.academic_year }}</th><td>{{ role_name(tenure) or '—' }}</td>
+              <td>{{ tenure.fund_tenure or '—' }}</td><td>{{ tenure.university_year or '—' }}</td>
+              <td>{{ tenure.identity_status or '—' }}</td><td>{{ tenure.sector or '—' }}</td>
+              <td>{{ tenure.covering or '—' }}</td><td>{{ tenure.exec_function or '—' }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

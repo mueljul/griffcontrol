@@ -15,6 +15,7 @@
   {{ field(form.identity_status, field_id=prefix ~ "-status") }}
   {{ coverage_fields(form, prefix) }}
   {{ field(form.note, field_id=prefix ~ "-notes") }}
+  {{ field(form.left_on, field_id=prefix ~ "-left-on") }}
 {% endmacro %}
 {% block title %}{{ member.name if editing else "Add member" }}{% endblock %}
 {% block content %}

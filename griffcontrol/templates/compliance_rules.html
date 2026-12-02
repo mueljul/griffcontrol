@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_forms.html" import field, csrf %}
+{% from "_compliance_controls.html" import year_picker, strike_nav %}
+{% block title %}Strike rules{% endblock %}
+{% block content %}
+  <div class="page-heading reporting-heading"><h1>Strike rules</h1>{{ year_picker(year, 'control.compliance.rules') }}</div>
+  {{ strike_nav(year) }}
+  <section class="panel form-panel" aria-labelledby="rule-heading">
+    <div class="panel-heading"><h2 id="rule-heading">Rules for {{ year }}</h2></div>
+    <form class="panel-form" method="post">
+      {{ csrf() }}
+      <div class="form-grid">{{ field(form.at_risk) }}{{ field(form.strike_limit) }}</div>
+      <p class="ballot-help">Each offence has its own count for the academic year. Zero gives a warning. Saving recalculates this year’s balances.</p>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Strike ladder">
+        <table>
+          <thead><tr><th scope="col">Offence</th><th scope="col">First</th><th scope="col">Second</th><th scope="col">Third and later</th></tr></thead>
+          <tbody>
+            {% for label in offences %}
+              {% set entry = form.ladders[loop.index0] %}
+              <tr>
+                <th scope="row">{{ label }}</th>
+                {% for input in (entry.first, entry.second, entry.additional) %}
+                  <td>
+                    {{ input(class_='form-field-control', min='0', max='100', step='0.5', aria_label=label ~ ' — ' ~ input.label.text) }}
+                    {% for error in input.errors %}<p class="input-error">{{ error }}</p>{% endfor %}
+                  </td>
+                {% endfor %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="form-actions"><button type="submit" class="button button-primary">Save rules</button></div>
+    </form>
+  </section>
+{% endblock %}

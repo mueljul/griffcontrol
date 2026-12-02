@@ -17,6 +17,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from .audit import identify_write
 from .forms import ChangePasswordForm, LoginForm, PasswordResetRequestForm, SetPasswordForm
 from models import Account, AccountToken, Member, MemberTenure, db, normalize_email, parse_email
+from setup.activity import normalize_academic_year
 from setup.setup_db import PASSWORD_METHOD
 
 
@@ -25,19 +26,35 @@ ADMIN_PRIVILEGES = ("Admin", "Superadmin")
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
+def chosen_year(value):
+    if not value:
+        return g.academic_year
+    try:
+        year = normalize_academic_year(value)
+    except ValueError as error:
+        abort(400, description=str(error))
+    if year not in dict(g.year_choices):
+        abort(400, description="Select an academic year from the available range.")
+    return year
+
+
 def tenure_year():
     return sa.func.replace(sa.func.btrim(MemberTenure.academic_year), "-", "/")
 
 
-def enrolled_in(year):
-    return sa.select(MemberTenure.member_year_id).where(
+def enrolled_in(year, on_day=None):
+    tenure = sa.select(MemberTenure.member_year_id).where(
         MemberTenure.member_id == Member.member_id, tenure_year() == year
-    ).exists()
+    )
+    if on_day is not None:
+        tenure = tenure.where(sa.or_(MemberTenure.left_on.is_(None), MemberTenure.left_on > on_day))
+    return tenure.exists()
 
 
 def member_is_active(member):
+    london_day = sa.cast(sa.func.timezone("Europe/London", sa.func.now()), sa.Date)
     return member.archived_at is None and db.session.scalar(
-        sa.select(enrolled_in(sa.func.griffcontrol_current_academic_year()))
+        sa.select(enrolled_in(sa.func.griffcontrol_current_academic_year(), london_day))
         .where(Member.member_id == member.member_id)
     ) is True
 

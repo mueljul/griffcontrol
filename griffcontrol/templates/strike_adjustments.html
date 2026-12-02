@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_forms.html" import field, csrf %}
+{% from "_compliance_controls.html" import year_picker, strike_nav %}
+{% block title %}Strike adjustments{% endblock %}
+{% block content %}
+  <div class="page-heading reporting-heading"><h1>Adjustments</h1>{{ year_picker(year, 'control.compliance.adjustments') }}</div>
+  {{ strike_nav(year) }}
+  <section class="panel form-panel" aria-labelledby="adjustment-heading">
+    <div class="panel-heading"><h2 id="adjustment-heading">Record an approved adjustment</h2></div>
+    <form class="panel-form" method="post">
+      {{ csrf() }}{{ form.request_key() }}
+      {% for error in form.request_key.errors %}<p class="input-error">{{ error }}</p>{% endfor %}
+      <div class="form-grid">{{ field(form.member_id) }}{{ field(form.points) }}{{ field(form.reason) }}</div>
+      <div class="form-actions"><button type="submit" class="button button-primary">Record adjustment</button></div>
+    </form>
+  </section>
+  <section class="panel form-panel" aria-labelledby="adjustment-history">
+    <div class="panel-heading"><h2 id="adjustment-history">Adjustments for {{ year }}</h2></div>
+    {% if entries %}
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Approved adjustments">
+        <table>
+          <thead><tr><th scope="col">Member</th><th scope="col">Date</th><th scope="col">Strikes</th><th scope="col">Reason</th><th scope="col">Approved by</th><th scope="col">Actions</th></tr></thead>
+          <tbody>
+            {% for entry, name in entries %}
+              <tr>
+                <th scope="row">{{ name }}</th><td>{{ entry.date_created.astimezone(london).strftime('%d %b %Y') }}</td>
+                <td>{{ entry.points }}</td><td class="ballot-text">{{ entry.reason }}</td><td>{{ entry.approver.name }}</td>
+                <td>
+                  {% if entry.reverses_id %}Reversal
+                  {% elif entry.adjustment_id in reversed_ids %}Reversed
+                  {% else %}
+                    <details>
+                      <summary>Reverse</summary>
+                      <form method="post" action="{{ url_for('control.compliance.reverse_adjustment', adjustment_id=entry.adjustment_id) }}">
+                        {{ csrf() }}{{ field(reversal.reason, field_id='reversal-' ~ entry.adjustment_id) }}
+                        <button type="submit" class="button button-secondary">Record reversal</button>
+                      </form>
+                    </details>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}<p class="panel-message">No adjustments recorded for {{ year }}.</p>{% endif %}
+  </section>
+{% endblock %}

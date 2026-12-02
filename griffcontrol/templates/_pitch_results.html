@@ -19,10 +19,11 @@
           <th scope="col">Vote result</th>
           <th scope="col">Reason</th>
           <th scope="col">Feedback</th>
+          {% if reviewable_votes %}<th scope="col">Response review</th>{% endif %}
         </tr></thead>
         <tbody>
           {% for ballot in report.ballots %}
-            <tr>
+            <tr{% if ballot.member_id is not none %} id="pitch-ballot-{{ ballot.member_id }}"{% endif %}>
               <th scope="row">{{ ballot.name }}</th>
               <td>
                 {% if ballot.recorded_at %}
@@ -32,6 +33,17 @@
               <td>{{ ballot.vote }}</td>
               <td class="ballot-text">{{ ballot.reason or '—' }}</td>
               <td class="ballot-text">{{ ballot.feedback or '—' }}</td>
+              {% if reviewable_votes %}
+                {% set response = reviewable_votes.get(ballot.member_id) %}
+                <td>
+                  {% if response %}
+                    <a class="row-action" href="{{ url_for('control.compliance.review_vote', pitch_id=report.pitch.pitch_id, member_id=ballot.member_id) }}">
+                      Review response<span class="sr-only"> for {{ ballot.name }}</span>
+                    </a>
+                    {% if response.status == 'inadequate' %}<br><small>Inadequate response</small>{% endif %}
+                  {% else %}—{% endif %}
+                </td>
+              {% endif %}
             </tr>
           {% endfor %}
         </tbody>

@@ -39,7 +39,7 @@ To try the app with sample data, run:
 
 You can pass your own workbook instead.\
 The importer fills empty tables.\
-Use `setup.setup_db --schema-only` to prepare the schema before setting up accounts.
+Run `.venv/bin/python -m setup.setup_db --schema-only` to create or update the schema without setting up accounts.
 
 ## Backups
 
@@ -56,10 +56,15 @@ To clear the local app tables, run `.venv/bin/python -m setup.reset_db` and conf
 
 In **Members**, open an active member and create a setup or reset link under **Sign-in access**.\
 Share the link privately.\
-Members can change their password from **My details** and revise ballots until voting closes.
+Members can see their enrolments and change their password from **My details**.
+They can revise ballots from **Vote now** until voting closes. **Voting history and results** shows saved ballots and closed pitch outcomes.
 
 In **Reporting**, choose a year and report.\
 Use **Anonymise data** to export member IDs in place of names.
+
+## Research
+
+Superadmins can select an application table under **Research** and download its rows as a CSV. Downloads are logged. Password hashes and account token digests stay in the database.
 
 ## Removing members
 
@@ -69,6 +74,18 @@ Only Superadmins can remove members. Both actions require confirmation.
   - This option appears when there are no linked votes, meeting records, pitches or legacy source rows.
 - **Archive member** sets the status to **Archived** and keeps the member’s history.
   - The member loses sign-in access, and their details and enrolments become read-only.
+
+## Compliance
+
+Confirm held meeting registers to include them in attendance and strike totals. Mark untouched entries as Unrecorded.
+Admins and Superadmins can manage annual strike rules, approved adjustments, and vote reviews.
+To flag an inadequate voting response, open **Reporting → Pitch results**, select the pitch, and choose **Review response** beside the member.
+Missing votes feed compliance automatically when voting closes on a pitch that counts towards compliance.
+Click a column heading in **Strikes and Warnings** to sort the report.
+Members can see their own strikes and warnings in the Compliance tab.
+
+On an existing database, run `.venv/bin/python -m setup.setup_db --schema-only` before using the new features.
+Existing pitches can be included by ticking **Counts towards voting compliance** when editing the pitch.
 
 ## Deployment
 

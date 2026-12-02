@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_report_matrix.html" import percent %}
+{% from "_compliance_controls.html" import year_picker, strike_nav %}
+{% block title %}Strikes{% endblock %}
+{% block content %}
+  <div class="page-heading reporting-heading"><h1>Strikes</h1>{{ year_picker(year, 'control.compliance.overview') }}</div>
+  {{ strike_nav(year) }}
+  <dl class="stats">
+    <div class="stat"><dt>Members in review scope</dt><dd>{{ active }}</dd></div>
+    <div class="stat"><dt>Counted meetings</dt><dd>{{ meeting_count }}</dd></div>
+    <div class="stat"><dt>Attendance rate</dt><dd>{{ percent(attendance_rate) }}</dd></div>
+    <div class="stat"><dt>Vote response rate</dt><dd>{{ percent(response_rate) }}</dd></div>
+    <div class="stat"><dt>At risk</dt><dd>{{ at_risk }}</dd></div>
+    <div class="stat"><dt>Executive review</dt><dd>{{ at_limit }}</dd></div>
+  </dl>
+  <section class="panel form-panel" aria-labelledby="watchlist-title">
+    <div class="panel-heading"><h2 id="watchlist-title">Watchlist</h2></div>
+    {% if watchlist %}
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Executive watchlist">
+        <table>
+          <thead><tr><th scope="col">Member</th><th scope="col">Sector</th><th scope="col">Strikes</th><th scope="col">Warnings</th><th scope="col">Standing</th></tr></thead>
+          <tbody>
+            {% for row in watchlist %}
+              <tr>
+                <th scope="row"><a href="{{ url_for('control.reporting', year=year, report='strikes', _anchor='strikes-member-' ~ row.member.member_id) }}">{{ row.member.name }}</a></th>
+                <td>{{ row.sector or '—' }}</td><td>{{ row.total }}</td><td>{{ row.warnings }}</td><td>{{ row.standing }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}<p class="panel-message">No members with strikes or warnings in the watchlist.</p>{% endif %}
+  </section>
+  <section class="panel form-panel" aria-labelledby="strike-sectors-title">
+    <div class="panel-heading"><h2 id="strike-sectors-title">By sector</h2></div>
+    {% if sectors %}
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Compliance review by sector">
+        <table>
+          <thead><tr><th scope="col">Sector</th><th scope="col">Members</th><th scope="col">Total strikes</th><th scope="col">At risk or under review</th></tr></thead>
+          <tbody>{% for name, sector in sectors|dictsort %}<tr><th scope="row">{{ name }}</th><td>{{ sector.members }}</td><td>{{ sector.strikes }}</td><td>{{ sector.flagged }}</td></tr>{% endfor %}</tbody>
+        </table>
+      </div>
+    {% else %}<p class="panel-message">No enrolled members in this academic year.</p>{% endif %}
+  </section>
+{% endblock %}

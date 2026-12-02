@@ -9,7 +9,8 @@ import sqlalchemy as sa
 from sqlalchemy.orm import joinedload, selectinload
 
 from models import (
-    Course, EXECUTIVE_FUNCTION_CODES, Meeting, MeetingMember, Member, MemberTenure, Pitch, SourceRow, VotingRecord, db,
+    ATTENDED_STATUSES, EXCUSED_STATUSES, Course, EXECUTIVE_FUNCTION_CODES, Meeting, MeetingMember, Member, MemberTenure,
+    Pitch, SourceRow, VotingRecord, db,
 )
 from setup.activity import LONDON
 
@@ -38,6 +39,16 @@ VOTE_CODES = {
 }
 MEMBER_GROUPS = ("Executive Committee", "Sector Heads", "Senior Analysts", "Analysts", "Other members", "Unmatched voters")
 PASS_PERCENT = 51
+ATTENDANCE_MARKS = {
+    "present": ("P", "Present", "for"),
+    "late": ("L", "Late 15+ minutes", "for"),
+    "excused": ("E", "Excused absence", "excused"),
+    "duty": ("D", "VC duty", "missing"),
+    "unrecorded": ("U", "Unrecorded", "missing"),
+    "absent": ("A", "Unexcused absence", "against"),
+}
+ATTENDANCE_LEGEND = {code: (label, style) for code, label, style in ATTENDANCE_MARKS.values()}
+ATTENDANCE_LEGEND["S"] = ("Scheduled", "missing")
 
 
 def ratio(numerator, denominator):
@@ -150,12 +161,8 @@ class AttendanceTotals:
 @dataclass(frozen=True)
 class MeetingResult:
     meeting: Meeting
-    eligible: int
     totals: AttendanceTotals | None
-
-    @property
-    def scheduled(self):
-        return self.totals is None
+    scheduled: bool
 
 
 @dataclass(frozen=True)
@@ -353,9 +360,9 @@ def pitch_weight(pitch, voter, fallback):
     return Decimal(saved) if saved is not None else fallback
 
 
-def pitch_totals(pitch, ballots, tenures):
+def pitch_totals(pitch, required, tenures):
     unweighted, weighted = Counter(), Counter()
-    for voter, ballot in required_ballots(pitch, ballots).items():
+    for voter, ballot in required.items():
         default = member_group_and_weight(tenures.get(voter))[1]
         unweighted[ballot.kind] += 1
         weighted[ballot.kind] += pitch_weight(pitch, voter, default)
@@ -376,7 +383,6 @@ def build_voting_report(year, now):
         return VotingReport((), (), None, None)
 
     pitch_ids = [pitch.pitch_id for pitch in pitches]
-    pitches_by_id = {pitch.pitch_id: pitch for pitch in pitches}
     ballots = recorded_ballots(pitch_ids)
     required = {pitch.pitch_id: required_ballots(pitch, ballots.get(pitch.pitch_id, {})) for pitch in pitches}
     voters = {voter for recorded in ballots.values() for voter in recorded}
@@ -386,16 +392,14 @@ def build_voting_report(year, now):
     names = member_names(member_ids | presenter_ids)
     tenures = annual_tenures(member_ids, year)
 
-    weighted = defaultdict(Counter)
-    unweighted = defaultdict(Counter)
     groups = defaultdict(list)
     for voter in voters:
         tenure = tenures.get(voter)
         if isinstance(voter, int):
             name = names.get(voter, f"Member {voter}")
-            group, weight = member_group_and_weight(tenure)
+            group = member_group_and_weight(tenure)[0]
         else:
-            name, group, weight = f"Unmatched voter {voter[1]}", "Unmatched voters", 1
+            name, group = f"Unmatched voter {voter[1]}", "Unmatched voters"
         eligible_count = cast_count = 0
         cells = []
         for pitch_id in pitch_ids:
@@ -405,29 +409,40 @@ def build_voting_report(year, now):
             if ballot is not None:
                 eligible_count += 1
                 cast_count += ballot.kind != "missing"
-                weighted[pitch_id][ballot.kind] += pitch_weight(pitches_by_id[pitch_id], voter, weight)
-                unweighted[pitch_id][ballot.kind] += 1
         member_id = voter if isinstance(voter, int) else None
         groups[group].append(MemberResult(
             name, tenure.fund_tenure if tenure else None, tenure.university_year if tenure else None,
             ratio(cast_count, eligible_count), tuple(cells), member_id,
         ))
 
-    results = tuple(PitchResult(
-        pitch, tuple(names.get(member_id, f"Member {member_id}") for member_id in (pitch.pitching_member_ids or [])),
-        totals(weighted[pitch.pitch_id]), totals(unweighted[pitch.pitch_id]),
-        bool((pitch.begin_voting and now < pitch.begin_voting) or (pitch.end_voting and now < pitch.end_voting)),
-    ) for pitch in pitches)
+    results = []
+    for pitch in pitches:
+        unweighted, weighted = pitch_totals(pitch, required[pitch.pitch_id], tenures)
+        presenters = tuple(names.get(member_id, f"Member {member_id}") for member_id in (pitch.pitching_member_ids or ()))
+        pending = bool((pitch.begin_voting and now < pitch.begin_voting) or (pitch.end_voting and now < pitch.end_voting))
+        results.append(PitchResult(pitch, presenters, weighted, unweighted, pending))
     return VotingReport(
-        grouped_rows(groups), results, average_turnout(pitch.weighted for pitch in results),
+        grouped_rows(groups), tuple(results), average_turnout(pitch.weighted for pitch in results),
         average_turnout(pitch.unweighted for pitch in results),
     )
 
 
 def attendance_mark(entry):
-    if entry.attended:
-        return "P"
-    return "E" if entry.excused else "A"
+    return ATTENDANCE_MARKS[entry.attended][0]
+
+
+def attendance_totals(counts):
+    attended = sum(counts[ATTENDANCE_MARKS[status][0]] for status in ATTENDED_STATUSES)
+    excused = sum(counts[ATTENDANCE_MARKS[status][0]] for status in EXCUSED_STATUSES)
+    return AttendanceTotals(attended + excused + counts["A"], attended, excused)
+
+
+def attendance_counted(meeting, now):
+    return meeting.meeting_at <= now and meeting.counts_for_compliance and meeting.attendance_reviewed
+
+
+def roster_required(tenure, day):
+    return tenure is None or tenure.left_on is None or day < tenure.left_on
 
 
 def build_attendance_report(year, now):
@@ -437,25 +452,24 @@ def build_attendance_report(year, now):
         .order_by(Meeting.meeting_at)
     ).all()
     results, roster_marks = [], []
-    member_ids = set()
+    member_ids = {entry.member_id for meeting in meetings for entry in meeting.roster}
+    names = member_names(member_ids)
+    tenures = annual_tenures(member_ids, year)
     for meeting in meetings:
         scheduled = meeting.meeting_at > now
-        marks = {entry.member_id: "S" if scheduled else attendance_mark(entry) for entry in meeting.roster}
+        day = meeting.meeting_at.astimezone(LONDON).date()
+        marks = {entry.member_id: "S" if scheduled else attendance_mark(entry) for entry in meeting.roster
+                 if roster_required(tenures.get(entry.member_id), day)}
         roster_marks.append(marks)
-        member_ids.update(marks)
-        counts = Counter(marks.values())
-        meeting_totals = None if scheduled else AttendanceTotals(len(marks), counts["P"], counts["E"])
-        results.append(MeetingResult(meeting, len(marks), meeting_totals))
+        meeting_totals = attendance_totals(Counter(marks.values())) if attendance_counted(meeting, now) else None
+        results.append(MeetingResult(meeting, meeting_totals, scheduled))
 
-    names = member_names(member_ids) if member_ids else {}
-    tenures = annual_tenures(member_ids, year) if member_ids else {}
     groups = defaultdict(list)
     for member_id in member_ids:
         tenure = tenures.get(member_id)
         group, _ = member_group_and_weight(tenure)
         cells = tuple(marks.get(member_id) for marks in roster_marks)
-        counts = Counter(cells)
-        rate = ratio(counts["P"], counts["P"] + counts["E"] + counts["A"])
+        rate = attendance_totals(Counter(cell for cell, result in zip(cells, results) if result.totals is not None)).rate
         groups[group].append(MemberResult(
             names[member_id], tenure.fund_tenure if tenure else None, tenure.university_year if tenure else None,
             rate, cells, member_id,
@@ -473,11 +487,14 @@ def member_participation(year, now, member_ids):
     if not member_ids:
         return {}
     attendance = defaultdict(Counter)
-    for entry in db.session.scalars(
-        sa.select(MeetingMember).join(Meeting)
-        .where(Meeting.academic_year == year, Meeting.meeting_at <= now, MeetingMember.member_id.in_(member_ids))
+    tenures = annual_tenures(member_ids, year)
+    for entry, when in db.session.execute(
+        sa.select(MeetingMember, Meeting.meeting_at).join(Meeting)
+        .where(Meeting.academic_year == year, Meeting.meeting_at <= now, MeetingMember.member_id.in_(member_ids),
+               Meeting.counts_for_compliance, Meeting.attendance_reviewed)
     ):
-        attendance[entry.member_id][attendance_mark(entry)] += 1
+        if roster_required(tenures.get(entry.member_id), when.astimezone(LONDON).date()):
+            attendance[entry.member_id][attendance_mark(entry)] += 1
 
     pitches = db.session.scalars(pitches_in_year(year).where(sa.or_(
         Pitch.begin_voting <= now,
@@ -487,16 +504,16 @@ def member_participation(year, now, member_ids):
     voting = defaultdict(Counter)
     for pitch in pitches:
         for member_id, ballot in required_ballots(pitch, ballots.get(pitch.pitch_id, {})).items():
-            if member_id in member_ids:
+            cutoff = pitch.end_voting.astimezone(LONDON).date() if pitch.end_voting else pitch.recorded_date
+            if member_id in member_ids and (cutoff is None or roster_required(tenures.get(member_id), cutoff)):
                 voting[member_id][ballot.kind] += 1
 
     rows = {}
     for member_id in member_ids:
-        meetings = attendance[member_id]
         votes = voting[member_id]
         required = sum(votes.values())
         rows[member_id] = MemberParticipation(
-            AttendanceTotals(sum(meetings.values()), meetings["P"], meetings["E"]),
+            attendance_totals(attendance[member_id]),
             VotingParticipation(required, required - votes["missing"]),
         )
     return rows

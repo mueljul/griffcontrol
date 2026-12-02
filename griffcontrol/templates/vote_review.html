@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "_forms.html" import csrf %}
+{% block title %}Review response{% endblock %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('control.reporting', report='pitch_results', year=year, pitch=pitch.pitch_id, _anchor='pitch-ballot-' ~ member.member_id) }}">Back to pitch results</a>
+  <div class="page-heading"><h1>Review response</h1><p>{{ member.name }} · {{ pitch.asset.display_name }}</p></div>
+  <section class="panel form-panel">
+    <div class="panel-heading"><p>Current status is {{ status }}. Voting closed {{ deadline.strftime('%d %b %Y at %H:%M %Z') }}.</p></div>
+    <form class="panel-form" method="post">
+      {{ csrf() }}
+      <div class="form-grid">
+        <label class="checkbox-label">{{ form.inadequate() }} {{ form.inadequate.label.text }}</label>
+      </div>
+      {% for error in form.inadequate.errors %}<p class="input-error">{{ error }}</p>{% endfor %}
+      <div class="form-actions"><button type="submit" class="button button-primary">Save review</button></div>
+    </form>
+  </section>
+{% endblock %}

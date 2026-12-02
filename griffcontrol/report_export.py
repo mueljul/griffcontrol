@@ -9,7 +9,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .forms import MEETING_TYPE_LABELS
-from .reporting import PASS_PERCENT
+from .reporting import ATTENDANCE_LEGEND, PASS_PERCENT
 from models import Course, Member, db
 from setup.activity import LONDON
 
@@ -126,16 +126,20 @@ def attendance_sheet(sheet, report, year, anonymous):
     matrix_header(sheet, "Meeting", [r.meeting.meeting_at.astimezone(LONDON).replace(tzinfo=None) for r in results],
                   fmt=MEETING_FORMAT)
     matrix_header(sheet, "Type", [MEETING_TYPE_LABELS[r.meeting.meeting_type] for r in results])
+    matrix_header(sheet, "Term / Week", [r.meeting.term_week for r in results])
+    matrix_header(sheet, "Counts towards totals", ["Yes" if r.totals is not None else "No" for r in results])
     matrix_members(sheet, report.members, year, anonymous, "Rate", len(results))
     write_row(sheet, ["Attendance statistics", *[None] * (MATRIX_COLUMNS + len(results) - 1)], section=True)
     for label, key in (
         ("Eligible members", "eligible"), ("Attended", "attended"), ("Excused absences", "excused"),
         ("Unexcused absences", "absent"), ("Attendance rate", "rate"),
     ):
-        values = [r.eligible if key == "eligible" else getattr(r.totals, key, None) for r in results]
+        values = [getattr(r.totals, key, None) for r in results]
         average = report.totals.rate if key == "rate" else None
         matrix_header(sheet, label, values, summary=average, fmt=PERCENT_FORMAT if key == "rate" else None)
-    write_row(sheet, ["P = Attended. E = Excused. A = Unexcused absence. S = Scheduled. Empty cells are outside the roster."])
+    legend = ". ".join(f"{code} = {label}" for code, (label, _) in ATTENDANCE_LEGEND.items())
+    write_row(sheet, [f"{legend}. Empty cells are outside the roster."])
+    write_row(sheet, ["Late counts as attended. VC duty and unrecorded entries are excluded from the rate."])
 
 
 def master_sheet(sheet, report, anonymous, current_year):

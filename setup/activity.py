@@ -91,6 +91,7 @@ def ensure_activity_triggers(connection):
                         SELECT 1 FROM members_tenure AS tenure
                         WHERE tenure.member_id = m.member_id
                           AND replace(btrim(tenure.academic_year), '-', '/') = griffcontrol_current_academic_year()
+                          AND (tenure.left_on IS NULL OR tenure.left_on > (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/London')::date)
                     ) AS active
                     FROM members AS m
                     WHERE target_members IS NULL OR m.member_id = ANY(target_members)
@@ -187,6 +188,13 @@ def ensure_activity_triggers(connection):
             "members_tenure",
             "griffcontrol_tenure_activity",
             "AFTER INSERT OR UPDATE OF member_id, academic_year OR DELETE",
+            "ROW",
+            "griffcontrol_refresh_tenure_activity",
+        ),
+        (
+            "members_tenure",
+            "griffcontrol_departure_activity",
+            "AFTER UPDATE OF left_on",
             "ROW",
             "griffcontrol_refresh_tenure_activity",
         ),

@@ -1,4 +1,4 @@
-<fieldset class="member-roster" data-member-roster="{{ url_for('control.eligible_roster') }}" data-year-field="{{ roster_year_field }}">
+<fieldset class="member-roster" data-member-roster="{{ url_for('control.eligible_roster') }}" data-year-field="{{ roster_year_field }}" data-date-field="{{ roster_date_field }}">
   <legend>Eligible members</legend>
   <div data-roster-members aria-live="polite">{% include '_roster_members.html' %}</div>
   <div data-roster-errors>

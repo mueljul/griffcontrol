@@ -12,12 +12,21 @@ from wtforms.fields import EmailField
 from wtforms.validators import AnyOf, DataRequired, EqualTo, InputRequired, Length, Optional, ValidationError
 
 from .asset_choices import COUNTRIES, CURRENCIES
-from models import EXECUTIVE_FUNCTION_CODES, FundFunction, Member, db, parse_email
+from models import ATTENDANCE_CHOICES, ATTENDED_STATUSES, EXECUTIVE_FUNCTION_CODES, FundFunction, Member, db, parse_email
+from setup.activity import LONDON
 from setup.setup_db import validate_password as password_policy
 
 
-SEX_CHOICES = [("", "Select sex"), ("M", "M"), ("F", "F")]
-COURSE_STATUS_CHOICES = [("", "Select course status"), ("Assigned", "Assigned"), ("Provisional", "Provisional")]
+SEX_CHOICES = [
+    ("", "Select sex"),
+    ("M", "M"),
+    ("F", "F")
+]
+COURSE_STATUS_CHOICES = [
+    ("", "Select course status"),
+    ("Assigned", "Assigned"),
+    ("Provisional", "Provisional")
+]
 TENURE_CHOICES = [(0, "Select fund tenure")] + [(year, str(year)) for year in range(1, 7)]
 FUND_FUNCTION_CHOICES = [
     ("", "Select a fund function"),
@@ -26,11 +35,33 @@ FUND_FUNCTION_CHOICES = [
     ("a", "Analyst"),
     ("senior_analyst", "Senior Analyst"),
 ]
-MEETING_TYPE_CHOICES = [("ordinary", "Ordinary"), ("special", "Special")]
+MEETING_TYPE_CHOICES = [
+    ("training", "Training"),
+    ("weekly", "Weekly meeting"),
+    ("workshop", "Workshop"),
+    ("social", "Social"),
+    ("agm", "AGM"),
+    ("other", "Other")
+]
 MEETING_TYPE_LABELS = {**dict(MEETING_TYPE_CHOICES), "pitch": "Pitch meeting"}
-PITCH_DIRECTION_CHOICES = [("Buy", "Buy"), ("Sell", "Sell")]
-PITCH_STATUS_CHOICES = [("active", "Active"), ("closed", "Closed")]
+PITCH_DIRECTION_CHOICES = [
+    ("Buy", "Buy"),
+    ("Sell", "Sell")
+]
+PITCH_STATUS_CHOICES = [
+    ("active", "Active"),
+    ("closed", "Closed")
+]
 ASSET_CONFIRMATION_MESSAGE = "Add the asset first, then confirm it is correct."
+
+
+def london_instant(field, existing=None):
+    if existing and field.data == existing.astimezone(LONDON).replace(tzinfo=None, second=0, microsecond=0):
+        return existing
+    instant = field.data.replace(tzinfo=LONDON)
+    if instant.utcoffset() != instant.replace(fold=1).utcoffset():
+        field.errors.append("Choose a time outside the London clock change.")
+    return instant
 
 
 def clean_text(value):
@@ -160,11 +191,13 @@ class TenureForm(FundTenureFields, FlaskForm):
         validators=[DataRequired()],
     )
     note = TextAreaField("Notes", validators=[Optional(), Length(max=4000)], filters=[clean_text])
+    left_on = DateField("Left on", validators=[Optional()])
 
     def save_tenure(self, tenure):
         self.save_fund_details(tenure)
         tenure.identity_status = self.identity_status.data
         tenure.note = self.note.data or None
+        tenure.left_on = self.left_on.data
 
 
 class EnrolmentForm(TenureForm):
@@ -227,6 +260,7 @@ class AssetForm(FlaskForm):
 
 
 class PitchForm(FlaskForm):
+    counts_for_compliance = BooleanField("Counts towards voting compliance", default=True)
     pitching_member_ids = SelectMultipleField(
         "Pitching members", coerce=int, validators=[DataRequired(message="Add at least one pitching member.")],
     )
@@ -255,23 +289,36 @@ class NewPitchForm(PitchForm):
     )
 
 
-class NewMeetingForm(FlaskForm):
+class MeetingRegisterForm(FlaskForm):
+    term_week = StringField("Term / Week", validators=[Optional(), Length(max=50)], filters=[clean_text])
+    counts_for_compliance = BooleanField("Counts towards attendance and strikes", default=True)
+
+
+class EditMeetingRegisterForm(MeetingRegisterForm):
+    attendance_reviewed = BooleanField("Confirm this register for reporting")
+
+
+class NewMeetingForm(MeetingRegisterForm):
     meeting_at = DateTimeLocalField("Meeting date and time", format="%Y-%m-%dT%H:%M", validators=[InputRequired()])
     academic_year = SelectField("Academic year", validators=[InputRequired()])
-    meeting_type = SelectField("Type", choices=MEETING_TYPE_CHOICES, default="ordinary", validators=[InputRequired()])
+    meeting_type = SelectField("Type", choices=MEETING_TYPE_CHOICES, default="weekly", validators=[InputRequired()])
     eligible_member_ids = SelectMultipleField(
         "Eligible members", coerce=int, validators=[DataRequired(message="Include at least one eligible member.")],
     )
 
 
 class MeetingAttendanceForm(Form):
-    attended = BooleanField("Attended?")
-    excused = BooleanField("Excused")
+    attended = SelectField(
+        "Attendance status",
+        choices=[("", "Select attendance status"), *ATTENDANCE_CHOICES],
+        validators=[DataRequired()],
+        render_kw={"data-attended-statuses": " ".join((*ATTENDED_STATUSES, "unrecorded"))},
+    )
+
     absence_reason = TextAreaField("Reason for absence", filters=[clean_text], validators=[Optional(), Length(max=4000)])
     notes = TextAreaField("Notes", filters=[clean_text], validators=[Optional(), Length(max=4000)])
 
     def save_attendance(self, member):
         member.attended = self.attended.data
-        member.excused = not member.attended and self.excused.data
-        member.absence_reason = None if member.attended else self.absence_reason.data or None
+        member.absence_reason = None if member.attended in (*ATTENDED_STATUSES, "unrecorded") else self.absence_reason.data or None
         member.notes = self.notes.data or None

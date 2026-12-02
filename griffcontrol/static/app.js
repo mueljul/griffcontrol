@@ -17,22 +17,6 @@ if (clock) {
   window.setInterval(updateClock, 1000);
 }
 
-const memberNav = document.querySelector("[data-member-nav]");
-if (memberNav) {
-  const sectionLinks = Array.from(memberNav.querySelectorAll("a[href*='#']"));
-  function updateMemberNav() {
-    const hash = window.location.hash;
-    const section = hash.startsWith("#ballot-history-") ? "#voting-history" : hash;
-    const current = sectionLinks.find(link => link.hash === section) ?? sectionLinks[0];
-    for (const link of sectionLinks) {
-      if (link === current) link.setAttribute("aria-current", "location");
-      else link.removeAttribute("aria-current");
-    }
-  }
-  updateMemberNav();
-  window.addEventListener("hashchange", updateMemberNav);
-}
-
 for (const select of document.querySelectorAll("select[data-submit-on-change]")) {
   select.addEventListener("change", () => select.form.requestSubmit());
 }
@@ -65,13 +49,17 @@ const memberRoster = document.querySelector("[data-member-roster]");
 if (memberRoster) {
   const form = memberRoster.form;
   const year = form.elements[memberRoster.dataset.yearField];
+  const date = form.elements[memberRoster.dataset.dateField];
   const submit = form.querySelector('button[type="submit"]');
   const members = memberRoster.querySelector("[data-roster-members]");
   const errors = memberRoster.querySelector("[data-roster-errors]");
   const failure = memberRoster.querySelector("[data-roster-failure]");
   let rosterRequest;
 
-  async function loadEligibleMembers() {
+  async function loadEligibleMembers(event) {
+    const excluded = event?.currentTarget === date && date ? new Set(
+      Array.from(members.querySelectorAll('input[type="checkbox"]:not(:checked)'), input => input.value)
+    ) : new Set();
     rosterRequest?.abort();
     const controller = new AbortController();
     rosterRequest = controller;
@@ -82,12 +70,16 @@ if (memberRoster) {
     errors.textContent = "";
     const url = new URL(memberRoster.dataset.memberRoster, window.location.origin);
     url.searchParams.set("year", year.value);
+    if (date?.value) url.searchParams.set("date", date.value.slice(0, 10));
     try {
       const response = await fetch(url, { signal: controller.signal });
       if (!response.ok || response.redirected) throw new Error("Could not load members");
       const roster = await response.text();
       if (controller.signal.aborted) return;
       members.innerHTML = roster;
+      for (const input of members.querySelectorAll('input[type="checkbox"]')) {
+        if (excluded.has(input.value)) input.checked = false;
+      }
       submit.disabled = false;
     } catch {
       if (controller.signal.aborted) return;
@@ -99,7 +91,14 @@ if (memberRoster) {
   }
 
   year.addEventListener("change", loadEligibleMembers);
+  date?.addEventListener("change", loadEligibleMembers);
   memberRoster.querySelector("[data-roster-retry]").addEventListener("click", loadEligibleMembers);
+}
+
+const meetingCounts = document.querySelector("[data-meeting-counts]");
+if (meetingCounts) {
+  const meetingType = meetingCounts.form.elements.meeting_type;
+  meetingType.addEventListener("change", () => { meetingCounts.checked = meetingType.value !== "social"; });
 }
 
 const assetConfirmation = document.querySelector("[data-asset-confirmation]");
@@ -121,12 +120,13 @@ for (const confirmation of document.querySelectorAll("[data-confirm-ticker]")) {
 }
 
 for (const row of document.querySelectorAll("[data-attendance-row]")) {
-  const attended = row.querySelector("[data-attended]");
-  const absenceFields = row.querySelectorAll("[data-absence-field]");
+  const status = row.querySelector("[data-attended-statuses]");
+  const attendedStatuses = status.dataset.attendedStatuses.split(" ");
+  const absenceReason = row.querySelector("[data-absence-field]");
   function updateAbsenceFields() {
-    for (const field of absenceFields) field.disabled = attended.checked;
+    absenceReason.disabled = attendedStatuses.includes(status.value);
   }
-  attended.addEventListener("change", updateAbsenceFields);
+  status.addEventListener("change", updateAbsenceFields);
   updateAbsenceFields();
 }
 

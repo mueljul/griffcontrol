@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "_report_matrix.html" import percent %}
+{% macro sortable_headings(columns, section) %}
+  {% set history_table = section == 'voting-history' %}
+  {% set active_sort = history_sort if history_table else results_sort %}
+  {% for column, (label, _) in columns.items() %}
+    {% set current = active_sort.column == column %}
+    {% set direction = 'desc' if current and active_sort.direction == 'asc' else 'asc' %}
+    <th scope="col"{% if current %} aria-sort="{{ 'ascending' if active_sort.direction == 'asc' else 'descending' }}"{% endif %}>
+      <a class="sort-link" href="{{ url_for('member_portal.voting_history', _anchor=section,
+        history_sort=column if history_table else history_sort.column,
+        history_direction=direction if history_table else history_sort.direction,
+        results_sort=results_sort.column if history_table else column,
+        results_direction=results_sort.direction if history_table else direction) }}">
+        {{ label }}<span class="sort-mark" aria-hidden="true"></span>
+      </a>
+    </th>
+  {% endfor %}
+{% endmacro %}
+{% block title %}Voting history and results{% endblock %}
+{% block content %}
+  <header class="page-heading"><h1>Voting history and results</h1></header>
+  <section id="voting-history" class="panel form-panel" aria-labelledby="history-title">
+    <div class="panel-heading"><h2 id="history-title">My voting history</h2></div>
+    {% if history %}
+      <div class="table-scroll" tabindex="0" role="region" aria-label="My ballots">
+        <table>
+          <thead><tr>{{ sortable_headings(history_columns, 'voting-history') }}</tr></thead>
+          <tbody>
+            {% for record, ballot in history %}
+              <tr id="ballot-history-{{ record.pitch_id }}">
+                <td>{{ record.pitch.recorded_date.strftime('%d %b %Y') if record.pitch.recorded_date else '—' }}</td>
+                <th scope="row">{{ record.pitch.side or '' }} {{ record.pitch.asset.display_name }}</th><td>{{ ballot.label }}</td>
+                <td>
+                  {% if record.submitted_at %}
+                    <time datetime="{{ record.submitted_at.isoformat() }}">{{ record.submitted_at.astimezone(london).strftime('%d %b %Y, %H:%M:%S %Z') }}</time>
+                  {% elif record.vote_recorded %}
+                    <time datetime="{{ record.vote_recorded.isoformat() }}">{{ record.vote_recorded.strftime('%d %b %Y, %H:%M:%S') }}</time>
+                  {% else %}—{% endif %}
+                </td>
+                <td class="ballot-text">{{ record.reason or '—' }}</td><td class="ballot-text">{{ record.feedback or '—' }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}<p class="panel-message">There are no ballots on your record yet.</p>{% endif %}
+  </section>
+
+  <section id="results" class="panel form-panel" aria-labelledby="results-title">
+    <div class="panel-heading"><h2 id="results-title">Closed pitch results</h2></div>
+    {% if closed %}
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Closed pitch results">
+        <table>
+          <thead><tr>{{ sortable_headings(result_columns, 'results') }}</tr></thead>
+          <tbody>
+            {% for pitch, votes, weighted in closed %}
+              <tr>
+                <td>{{ pitch.recorded_date.strftime('%d %b %Y') if pitch.recorded_date else '—' }}</td>
+                <th scope="row">{{ pitch.side or '' }} {{ pitch.asset.display_name }}</th>
+                <td>{{ votes.cast }} / {{ votes.available }}{% if votes.available %} ({{ percent(votes.turnout) }}){% endif %}</td>
+                <td>{{ votes.votes_for }}</td><td>{{ votes.votes_against }}</td><td>{{ votes.abstentions }}</td>
+                <td>{{ percent(votes.support) }}</td><td>{{ percent(weighted.support) }}</td>
+                <td>{{ weighted.outcome or 'No decision' }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="panel-message">A pitch passes with at least {{ pass_percent }}% weighted support among votes for or against. Abstentions count towards turnout.</p>
+    {% else %}<p class="panel-message">No closed pitch results are available yet.</p>{% endif %}
+  </section>
+{% endblock %}

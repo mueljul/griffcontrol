@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_pagination.html" import pagination %}
 {% block title %}Log{% endblock %}
 {% macro log_url(number=1, column=sort, order=direction) -%}
   {{ url_for('control.audit_log', page=number, sort=column, direction=order, **filters) }}
@@ -73,19 +74,7 @@
       </div>
       <footer class="table-footer">
         <span>Showing {{ page.first }}–{{ page.last }} of {{ page.total }} {{ 'entry' if page.total == 1 else 'entries' }}</span>
-        {% if page.pages > 1 %}
-          <nav class="pagination" aria-label="Log pages">
-            {% if page.has_prev %}
-              <a class="button button-secondary" href="{{ log_url(1) }}">First</a>
-              <a class="button button-secondary" href="{{ log_url(page.prev_num) }}">Previous</a>
-            {% endif %}
-            <span>Page {{ page.page }} of {{ page.pages }}</span>
-            {% if page.has_next %}
-              <a class="button button-secondary" href="{{ log_url(page.next_num) }}">Next</a>
-              <a class="button button-secondary" href="{{ log_url(page.pages) }}">Last</a>
-            {% endif %}
-          </nav>
-        {% endif %}
+        {{ pagination(page, 'Log pages', 'control.audit_log', dict(filters, sort=sort, direction=direction)) }}
       </footer>
     {% elif page %}
       <div class="empty-state">

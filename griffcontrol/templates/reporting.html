@@ -32,7 +32,16 @@
           </select>
         </div>
       {% endif %}
+      {% if report_type == 'strikes' %}
+        <input type="hidden" name="sort" value="{{ strike_filters.column }}">
+        <input type="hidden" name="direction" value="{{ strike_filters.direction }}">
+        <div class="report-picker">
+          <label for="strike-search">Member or sector</label>
+          <input id="strike-search" name="q" type="search" maxlength="150" value="{{ strike_filters.query }}">
+        </div>
+      {% endif %}
       <button class="button button-secondary" type="submit">View</button>
+      {% if report_type != 'strikes' %}
       <div class="report-export-actions">
         <label class="checkbox-label">
           <input type="checkbox" name="anonymous" value="1"{% if anonymous %} checked{% endif %}>
@@ -40,6 +49,7 @@
         </label>
         <button class="button button-primary" type="submit" formaction="{{ url_for('control.download_report') }}"{% if report_type == 'pitch_results' and not report %} disabled{% endif %}>Download XLSX</button>
       </div>
+      {% endif %}
     </form>
   </div>
   {% if report_type == 'attendance' %}
@@ -48,6 +58,8 @@
     {% include "_master_list.html" %}
   {% elif report_type == 'pitch_results' %}
     {% include "_pitch_results.html" %}
+  {% elif report_type == 'strikes' %}
+    {% include "_strike_report.html" %}
   {% else %}
     {% include "_voting_report.html" %}
   {% endif %}

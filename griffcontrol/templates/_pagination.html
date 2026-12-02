@@ -1,0 +1,15 @@
+{% macro pagination(page, label, endpoint, filters={}) %}
+  {% if page.pages > 1 %}
+    <nav class="pagination" aria-label="{{ label }}">
+      {% if page.has_prev %}
+        <a class="button button-secondary" href="{{ url_for(endpoint, page=1, **filters) }}">First</a>
+        <a class="button button-secondary" href="{{ url_for(endpoint, page=page.prev_num, **filters) }}">Previous</a>
+      {% endif %}
+      <span>Page {{ page.page }} of {{ page.pages }}</span>
+      {% if page.has_next %}
+        <a class="button button-secondary" href="{{ url_for(endpoint, page=page.next_num, **filters) }}">Next</a>
+        <a class="button button-secondary" href="{{ url_for(endpoint, page=page.pages, **filters) }}">Last</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+{% endmacro %}

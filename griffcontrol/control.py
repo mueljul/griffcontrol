@@ -2,6 +2,7 @@
 
 from collections import Counter
 from datetime import date, datetime, time, timezone
+from operator import attrgetter
 
 import sqlalchemy as sa
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, send_file, url_for
@@ -12,29 +13,34 @@ from sqlalchemy.orm import aliased, contains_eager, joinedload
 from .audit import identify_write, log_download, log_report_download
 from .audit_export import export_audit_log
 from .auth import (
-    account_for_member, active_admin, enrolled_in, issue_password_link, member_is_active,
+    account_for_member, active_admin, chosen_year, enrolled_in, issue_password_link, member_is_active,
     member_privilege as active_privilege,
     retire_member_access, tenure_year,
 )
+from .compliance import compliance_members, compliance_policy, strike_balances, vote_compliance
+from .compliance_admin import compliance_admin
 from .forms import (
-    MEETING_TYPE_LABELS, PITCH_DIRECTION_CHOICES, PITCH_STATUS_CHOICES, AssetForm, ConfirmMemberForm, EnrolmentForm,
-    MeetingAttendanceForm, NewMeetingForm, NewMemberForm, NewPitchForm, PitchEditForm, PitchYearEditForm,
-    PrivilegeProfileForm, ProfileForm, TenureForm, fund_function_option, initial_choice,
+    MEETING_TYPE_LABELS, PITCH_DIRECTION_CHOICES, PITCH_STATUS_CHOICES, AssetForm, ConfirmMemberForm,
+    EditMeetingRegisterForm, EnrolmentForm, MeetingAttendanceForm, NewMeetingForm, NewMemberForm, NewPitchForm, PitchEditForm, PitchYearEditForm,
+    PrivilegeProfileForm, ProfileForm, TenureForm, fund_function_option, initial_choice, london_instant,
 )
 from .member_portal import LIVE_SOURCE, normalized_year, save_voter_roster, voter_roster, voting_open
 from .report_export import export_report
+from .research import research
 from .reporting import (
-    BALLOTS, PASS_PERCENT, build_attendance_report, build_pitch_results, build_voting_report,
+    ATTENDANCE_LEGEND, BALLOTS, PASS_PERCENT, annual_tenures, build_attendance_report, build_pitch_results, build_voting_report,
     member_participation, pitches_in_year, recorded_ballots,
 )
 from models import (
-    EXECUTIVE_FUNCTION_CODES, Account, Admin, Asset, AuditLog, Course, FundFunction, Meeting, MeetingMember, Member,
-    MemberTenure, Pitch,
-    SourceRow, VotingRecord, db, normalize_email,
+    ATTENDED_STATUSES, EXECUTIVE_FUNCTION_CODES, Account, Admin, Asset, AuditLog, Course, FundFunction, Meeting,
+    MeetingMember, Member, MemberTenure, Pitch, SourceRow, StrikeAdjustment, VoteComplianceReview,
+    VotingRecord, db, normalize_email,
 )
 from setup.activity import LONDON, academic_year_choices, current_academic_year, normalize_academic_year
 
 control = Blueprint("control", __name__, url_prefix="/control-center")
+control.register_blueprint(compliance_admin)
+control.register_blueprint(research)
 MEMBER_FILTERS = {
     "all": "All statuses",
     "active": "Active",
@@ -51,6 +57,17 @@ SORT_COLUMNS = {
 }
 REPORT_TYPES = {
     "voting": "Voting records", "attendance": "Attendance", "master": "Master List", "pitch_results": "Pitch results",
+    "strikes": "Strikes and Warnings",
+}
+STRIKE_SORT_COLUMNS = {
+    "name": ("Member", lambda row: row.member.name.casefold()),
+    "sector": ("Sector", lambda row: (row.sector or "").casefold()),
+    "attendance": ("Attendance", attrgetter("attendance")),
+    "voting": ("Voting", attrgetter("voting")),
+    "adjustments": ("Adjustments", attrgetter("adjustments")),
+    "total": ("Total", attrgetter("total")),
+    "warnings": ("Warnings", attrgetter("warnings")),
+    "standing": ("Standing", lambda row: row.standing.casefold()),
 }
 MEETING_LOCK_NAMESPACE = 782574167
 
@@ -66,18 +83,6 @@ def require_admin():
     g.london_now = datetime.now(LONDON)
     g.academic_year = current_academic_year(g.london_now.date())
     g.year_choices = academic_year_choices(g.academic_year)
-
-
-def chosen_year(value):
-    if not value:
-        return g.academic_year
-    try:
-        year = normalize_academic_year(value)
-    except ValueError as error:
-        abort(400, description=str(error))
-    if year not in dict(g.year_choices):
-        abort(400, description="Select an academic year from the available range.")
-    return year
 
 
 def tenure_id_for_year(year):
@@ -123,7 +128,7 @@ def profile_choices(form):
 @control.get("")
 def index():
     active_count = db.session.scalar(sa.select(sa.func.count()).select_from(Member).where(
-        Member.archived_at.is_(None), enrolled_in(g.academic_year)
+        Member.archived_at.is_(None), enrolled_in(g.academic_year, g.london_now.date())
     ))
     pitches = db.session.scalars(
         sa.select(Pitch).join(Pitch.asset).options(contains_eager(Pitch.asset))
@@ -163,7 +168,10 @@ def members():
         ).label("years_active"),
     ).where(normalized_year.op("~")(r"^[0-9]{4}/[0-9]{2}$")).group_by(MemberTenure.member_id).subquery()
 
-    member_status = status_for_tenure(selected_tenure.member_year_id.is_not(None))
+    has_tenure = selected_tenure.member_year_id.is_not(None)
+    if selected_year == g.academic_year:
+        has_tenure &= sa.or_(selected_tenure.left_on.is_(None), selected_tenure.left_on > g.london_now.date())
+    member_status = status_for_tenure(has_tenure)
     function_label = fund_function_label(selected_tenure)
     sort_expressions = {
         "name": sa.func.lower(Member.name),
@@ -393,15 +401,6 @@ def pitch_station():
     )
 
 
-def london_instant(field, existing=None):
-    if existing and field.data == existing.astimezone(LONDON).replace(tzinfo=None, second=0, microsecond=0):
-        return existing
-    instant = field.data.replace(tzinfo=LONDON)
-    if instant.utcoffset() != instant.replace(fold=1).utcoffset():
-        field.errors.append("Choose a time outside the London clock change.")
-    return instant
-
-
 def pitch_voting_window(form, existing=None):
     begin = london_instant(form.begin_voting, existing.begin_voting if existing else None).astimezone(timezone.utc)
     end = london_instant(form.end_voting, existing.end_voting if existing else None).astimezone(timezone.utc)
@@ -420,28 +419,33 @@ def pitch_asset_choices():
     return [("", "Select an asset"), *sorted(choices, key=lambda choice: (choice[1].casefold(), choice[0]))]
 
 
-def eligible_members_for_year(year):
+def eligible_members_for_year(year, on_day=None):
     tenure = aliased(MemberTenure)
+    on_day = on_day or g.london_now.date()
     return db.session.execute(
         sa.select(Member.member_id, Member.name, fund_function_label(tenure).label("fund_function"))
         .select_from(Member)
         .join(tenure, tenure.member_year_id == tenure_id_for_year(year))
         .outerjoin(FundFunction, FundFunction.fund_function_id == tenure.fund_function_id)
-        .where(Member.archived_at.is_(None))
+        .where(Member.archived_at.is_(None), sa.or_(tenure.left_on.is_(None), tenure.left_on > on_day))
         .order_by(sa.func.lower(Member.name), Member.member_id)
     ).all()
 
 
 @control.get("/eligible-members")
 def eligible_roster():
-    members = eligible_members_for_year(chosen_year(request.args.get("year")))
+    try:
+        day = date.fromisoformat(request.args["date"]) if request.args.get("date") else None
+    except ValueError:
+        abort(400, description="Choose a valid event date.")
+    members = eligible_members_for_year(chosen_year(request.args.get("year")), day)
     return render_template(
         "_roster_members.html", eligible_members=members, selected_member_ids={member.member_id for member in members},
     )
 
 
-def configure_eligible_roster(form, year):
-    members = eligible_members_for_year(year) if year in dict(g.year_choices) else []
+def configure_eligible_roster(form, year, day=None):
+    members = eligible_members_for_year(year, day) if year in dict(g.year_choices) else []
     form.eligible_member_ids.choices = [(member.member_id, member.name) for member in members]
     if request.method == "GET":
         form.eligible_member_ids.data = [member.member_id for member in members]
@@ -453,7 +457,7 @@ def pitching_member_query():
 
 
 def pitching_member_eligible(year):
-    return sa.and_(Member.archived_at.is_(None), enrolled_in(year)) if year else sa.false()
+    return sa.and_(Member.archived_at.is_(None), enrolled_in(year, g.london_now.date())) if year else sa.false()
 
 
 @control.get("/pitches/member-search")
@@ -523,7 +527,7 @@ def new_pitch():
     form.asset_id.choices = pitch_asset_choices()
     form.effective_year.choices = g.year_choices
     year = form.effective_year.data if form.effective_year.data in dict(g.year_choices) else None
-    members = configure_eligible_roster(form, year)
+    members = configure_eligible_roster(form, year, form.recorded_date.data)
     pitching_members = configure_pitching_members(form, year)
     if form.validate_on_submit():
         begin, end = pitch_voting_window(form)
@@ -545,6 +549,7 @@ def new_pitch():
                 begin_voting=begin,
                 end_voting=end,
                 pitch_status=begin <= g.london_now.astimezone(timezone.utc) < end,
+                counts_for_compliance=form.counts_for_compliance.data,
                 eligible_member_ids=sorted(set(form.eligible_member_ids.data)),
                 pitching_member_ids=[member.member_id for member in pitching_members],
             )
@@ -564,7 +569,7 @@ def new_pitch():
                 elif constraint == "uq_meetings_meeting_at":
                     form.recorded_date.errors.append("A meeting at that time belongs to a different academic year.")
                 elif constraint == "fk_meeting_members_member_id_members":
-                    members = configure_eligible_roster(form, year)
+                    members = configure_eligible_roster(form, year, form.recorded_date.data)
                     pitching_members = configure_pitching_members(form, year)
                     form.eligible_member_ids.errors.append(
                         "The roster changed. Review the eligible members and presenters.")
@@ -603,6 +608,7 @@ def edit_pitch(pitch_id):
         "begin_voting": pitch.begin_voting.astimezone(LONDON) if pitch.begin_voting else None,
         "end_voting": pitch.end_voting.astimezone(LONDON) if pitch.end_voting else None,
         "pitch_status": "active" if pitch.pitch_status else "closed",
+        "counts_for_compliance": pitch.counts_for_compliance,
         "pitching_member_ids": saved_ids,
     })
     year = saved_year
@@ -631,6 +637,7 @@ def edit_pitch(pitch_id):
             pitch.begin_voting = begin
             pitch.end_voting = end
             pitch.pitch_status = active
+            pitch.counts_for_compliance = form.counts_for_compliance.data
             pitch.pitching_member_ids = [member.member_id for member in pitching_members]
             if not saved_year:
                 pitch.effective_year = year
@@ -661,7 +668,10 @@ def meetings():
     attendance = {
         meeting_id: (attended, eligible)
         for meeting_id, attended, eligible in db.session.execute(
-            sa.select(MeetingMember.meeting_id, sa.func.count().filter(MeetingMember.attended), sa.func.count())
+            sa.select(
+                MeetingMember.meeting_id, sa.func.count().filter(MeetingMember.attended.in_(ATTENDED_STATUSES)),
+                sa.func.count(),
+            )
             .where(MeetingMember.meeting_id.in_([meeting.meeting_id for meeting in page.items]))
             .group_by(MeetingMember.meeting_id)
         )
@@ -675,12 +685,14 @@ def meetings():
 def new_meeting():
     form = NewMeetingForm(data={"academic_year": g.academic_year})
     form.academic_year.choices = g.year_choices
-    members = configure_eligible_roster(form, form.academic_year.data)
+    day = form.meeting_at.data.date() if form.meeting_at.data else None
+    members = configure_eligible_roster(form, form.academic_year.data, day)
     if form.validate_on_submit():
         meeting_at = london_instant(form.meeting_at)
         if not form.errors:
             meeting = Meeting(
                 meeting_at=meeting_at, academic_year=form.academic_year.data, meeting_type=form.meeting_type.data,
+                term_week=form.term_week.data or None, counts_for_compliance=form.counts_for_compliance.data,
                 roster=[MeetingMember(member_id=member_id) for member_id in sorted(set(form.eligible_member_ids.data))],
             )
             try:
@@ -693,7 +705,7 @@ def new_meeting():
                 if constraint == "uq_meetings_meeting_at":
                     form.meeting_at.errors.append("A meeting already exists at this date and time.")
                 elif constraint == "fk_meeting_members_member_id_members":
-                    members = configure_eligible_roster(form, form.academic_year.data)
+                    members = configure_eligible_roster(form, form.academic_year.data, day)
                     form.eligible_member_ids.errors.append(
                         "The roster changed. Review the eligible members and try again.")
                 else:
@@ -727,18 +739,28 @@ def edit_meeting(meeting_id):
         .order_by(sa.func.lower(Member.name), Member.member_id)
     ).all()
     submitting = request.method == "POST"
+    register = EditMeetingRegisterForm(obj=meeting)
     forms = [
         MeetingAttendanceForm(request.form if submitting else None, obj=entry, prefix=f"member-{entry.member_id}-")
         for entry, _, _ in entries
     ]
-    if submitting and all([form.validate() for form in forms]):
+    if submitting:
+        valid = register.validate_on_submit()
+        if register.attendance_reviewed.data and meeting.meeting_at > g.london_now:
+            register.attendance_reviewed.errors.append("Confirm the register after the meeting starts.")
+            valid = False
+        valid = all([form.validate() for form in forms]) and valid
+    if submitting and valid:
         for (entry, _, _), form in zip(entries, forms):
             form.save_attendance(entry)
+        meeting.term_week = register.term_week.data or None
+        meeting.counts_for_compliance = register.counts_for_compliance.data
+        meeting.attendance_reviewed = register.attendance_reviewed.data
         db.session.commit()
         flash("Attendance saved.", "success")
         return redirect(url_for("control.meetings"))
     return render_template(
-        "meeting.html", meeting=meeting, meeting_types=MEETING_TYPE_LABELS, london=LONDON,
+        "meeting.html", meeting=meeting, register=register, meeting_types=MEETING_TYPE_LABELS, london=LONDON,
         attendance_rows=[(name, role, form) for (_, name, role), form in zip(entries, forms)],
     ), 422 if submitting else 200
 
@@ -750,7 +772,7 @@ def master_list(year):
             Member, Course.course_name, fund_function_label(tenure).label("fund_function"),
             tenure.member_year_id, tenure.sector, tenure.covering, tenure.exec_function,
             tenure.fund_tenure, tenure.university_year, tenure.identity_status.label("tenure_status"),
-            enrolled_in(g.academic_year).label("currently_enrolled"),
+            enrolled_in(g.academic_year, g.london_now.date()).label("currently_enrolled"),
         )
         .select_from(Member)
         .join(tenure, tenure.member_year_id == tenure_id_for_year(year))
@@ -770,10 +792,8 @@ def selected_report(*, downloading=False):
         abort(400, description="Select an available report.")
     pitches = []
     if report_type == "pitch_results":
-        pitches = db.session.scalars(
-            pitches_in_year(year).options(joinedload(Pitch.asset))
-            .order_by(Pitch.recorded_date.desc().nulls_last(), Pitch.pitch_id.desc())
-        ).all()
+        pitches = db.session.scalars(pitches_in_year(year).options(joinedload(Pitch.asset))
+                                    .order_by(Pitch.recorded_date.desc().nulls_last(), Pitch.pitch_id.desc())).all()
         requested = request.args.get("pitch")
         pitch = next((entry for entry in pitches if str(entry.pitch_id) == requested), None)
         if downloading and (not pitches or (requested and pitch is None)):
@@ -781,6 +801,10 @@ def selected_report(*, downloading=False):
         if pitch is None and pitches:
             pitch = pitches[0]
         report = build_pitch_results(pitch, year) if pitch is not None else None
+    elif report_type == "strikes":
+        if downloading:
+            abort(403)
+        report = strike_balances(year, g.london_now, compliance_members(year), compliance_policy(year))
     elif report_type == "master":
         report = master_list(year)
     elif report_type == "attendance":
@@ -790,9 +814,35 @@ def selected_report(*, downloading=False):
     return year, report_type, report, pitches
 
 
+def sort_strike_report(rows):
+    query = request.args.get("q", "").strip()[:150]
+    search = query.casefold()
+    column = request.args.get("sort", "total")
+    if column not in STRIKE_SORT_COLUMNS:
+        column = "total"
+    direction = request.args.get("direction")
+    if direction not in {"asc", "desc"}:
+        direction = "desc" if column == "total" else "asc"
+
+    filtered = [row for row in rows if search in row.member.name.casefold() or search in (row.sector or "").casefold()]
+    filtered.sort(key=lambda row: (-row.warnings if column == "total" else 0, row.member.name.casefold(), row.member.member_id))
+    filtered.sort(key=STRIKE_SORT_COLUMNS[column][1], reverse=direction == "desc")
+    return filtered, {"query": query, "column": column, "direction": direction}
+
+
 @control.get("/reporting")
 def reporting():
     year, report_type, report, pitches = selected_report()
+    strike_filters = None
+    reviewable_votes = {}
+    if report_type == "strikes":
+        report, strike_filters = sort_strike_report(report)
+    elif report_type == "pitch_results" and report is not None:
+        pitch = report.pitch
+        if pitch.counts_for_compliance and pitch.eligible_member_ids and pitch.end_voting and pitch.end_voting <= g.london_now:
+            tenures = annual_tenures(pitch.eligible_member_ids, year)
+            reviewable_votes = {vote.member_id: vote for vote in vote_compliance(year, g.london_now, tenures, pitch.pitch_id)
+                                if vote.status != "missing"}
     labels = [
         " · ".join(part for part in (
             pitch.asset.display_name, pitch.side,
@@ -806,9 +856,11 @@ def reporting():
         for pitch, label in zip(pitches, labels)
     ]
     return render_template(
-        "reporting.html", year=year, report=report, report_type=report_type, report_types=REPORT_TYPES,
-        pitch_choices=pitch_choices,
-        pass_percent=PASS_PERCENT, meeting_types=MEETING_TYPE_LABELS, london=LONDON,
+        "reporting.html", year=year, report=report, report_type=report_type,
+        report_types=REPORT_TYPES,
+        pitch_choices=pitch_choices, reviewable_votes=reviewable_votes,
+        strike_filters=strike_filters, strike_columns=STRIKE_SORT_COLUMNS,
+        pass_percent=PASS_PERCENT, meeting_types=MEETING_TYPE_LABELS, attendance_legend=ATTENDANCE_LEGEND, london=LONDON,
         anonymous=request.args.get("anonymous") == "1",
     )
 
@@ -996,7 +1048,9 @@ def member_history(member_id):
     ).exists()
     meetings = sa.select(MeetingMember.member_id).where(MeetingMember.member_id == member_id).exists()
     pitches = sa.select(Pitch.pitch_id).where(sa.any_(Pitch.pitching_member_ids) == member_id).exists()
-    return db.session.scalar(sa.select(sa.or_(sources, votes, meetings, pitches)))
+    compliance = [sa.select(model.member_id).where(model.member_id == member_id).exists()
+                  for model in (StrikeAdjustment, VoteComplianceReview)]
+    return db.session.scalar(sa.select(sa.or_(sources, votes, meetings, pitches, *compliance)))
 
 
 def display_year(year):
@@ -1076,7 +1130,8 @@ def render_member(member, profile=None, tenure_error=None, enrolment=None, confi
     if confirm is None:
         confirm = ConfirmMemberForm(formdata=None, action=action)
     current_status = db.session.scalar(
-        sa.select(status_for_tenure(enrolled_in(g.academic_year))).where(Member.member_id == member.member_id)
+        sa.select(status_for_tenure(enrolled_in(g.academic_year, g.london_now.date())))
+        .where(Member.member_id == member.member_id)
     )
     account = account_for_member(member.member_id)
     can_manage_access = current_status == "active" and (
@@ -1147,6 +1202,19 @@ def edit_member(member_id):
     return render_member(member, profile=form, status=422)
 
 
+def valid_departure(form, year):
+    if form.left_on.data is not None:
+        try:
+            start = int(normalize_academic_year(year)[:4])
+        except ValueError:
+            form.left_on.errors.append("This enrolment needs a valid academic year before recording a departure.")
+            return False
+        if not date(start, 9, 15) <= form.left_on.data < date(start + 1, 9, 15):
+            form.left_on.errors.append("Enter a leaving date within this enrolment year.")
+            return False
+    return True
+
+
 def commit_tenure(tenure, form):
     form.save_tenure(tenure)
     db.session.add(tenure)
@@ -1162,7 +1230,7 @@ def save_tenure(member_id, tenure_id):
     if tenure is None:
         abort(404)
     form = TenureForm()
-    if not form.validate_on_submit():
+    if not form.validate_on_submit() or not valid_departure(form, tenure.academic_year):
         return render_member(member, tenure_error=(tenure_id, form), status=422)
     commit_tenure(tenure, form)
     flash("Enrolment modified.", "success")
@@ -1180,7 +1248,7 @@ def enrol_member(member_id):
     if year in enrolled_years:
         form.academic_year.errors = ["This member already has tenure for that academic year."]
         return render_member(member, enrolment=form, status=409)
-    if not valid:
+    if not valid or not valid_departure(form, year):
         return render_member(member, enrolment=form, status=422)
 
     tenure = MemberTenure(member_id=member_id, academic_year=year)

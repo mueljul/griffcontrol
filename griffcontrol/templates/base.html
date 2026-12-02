@@ -9,7 +9,7 @@
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
 {% set member_view = request.blueprint == 'member_portal' %}
-{% set app_view = (g.admin and request.blueprint == 'control') or member_view %}
+{% set app_view = (g.admin and request.blueprint in ('control', 'control.compliance', 'control.research')) or member_view %}
 <body class="{% if app_view %}workspace{% else %}sign-in-page{% endif %}{% if request.endpoint == 'auth.login' %} sign-in-page-branded{% endif %}">
 {% if app_view %}
   {% set pitch_page = request.endpoint in ('control.pitch_station', 'control.edit_pitch', 'control.new_pitch') %}
@@ -19,11 +19,23 @@
   <aside class="sidebar">
     {{ brand(url_for('member_portal.index' if member_view else 'control.index')) }}
     {% if member_view %}
-      <nav class="nav" aria-label="Member area" data-member-nav>
-        <a class="nav-link" href="{{ url_for('member_portal.index', _anchor='vote-now') }}" aria-current="location"><span class="nav-icon pitch-icon" aria-hidden="true"></span> Vote now</a>
-        <a class="nav-link" href="{{ url_for('member_portal.index', _anchor='profile') }}"><span class="nav-icon members-icon" aria-hidden="true"></span> My details</a>
-        <a class="nav-link" href="{{ url_for('member_portal.index', _anchor='voting-history') }}"><span class="nav-icon log-icon" aria-hidden="true"></span> Voting history</a>
-        <a class="nav-link" href="{{ url_for('member_portal.index', _anchor='results') }}"><span class="nav-icon reporting-icon" aria-hidden="true"></span> Pitch results</a>
+      <nav class="nav" aria-label="Member area">
+        <a class="nav-link" href="{{ url_for('member_portal.index') }}"
+           {% if request.endpoint in ('member_portal.index', 'member_portal.vote') %}aria-current="page"{% endif %}>
+          <span class="nav-icon pitch-icon" aria-hidden="true"></span> Vote now
+        </a>
+        <a class="nav-link" href="{{ url_for('member_portal.details') }}"
+           {% if request.endpoint == 'member_portal.details' %}aria-current="page"{% endif %}>
+          <span class="nav-icon members-icon" aria-hidden="true"></span> My details
+        </a>
+        <a class="nav-link" href="{{ url_for('member_portal.voting_history') }}"
+           {% if request.endpoint == 'member_portal.voting_history' %}aria-current="page"{% endif %}>
+          <span class="nav-icon reporting-icon" aria-hidden="true"></span> Voting history and results
+        </a>
+        <a class="nav-link" href="{{ url_for('member_portal.compliance') }}"
+           {% if request.endpoint == 'member_portal.compliance' %}aria-current="page"{% endif %}>
+          <span class="nav-icon reporting-icon" aria-hidden="true"></span> Compliance
+        </a>
         {% if g.admin %}<a class="nav-link" href="{{ url_for('control.index') }}">Control Center</a>{% endif %}
       </nav>
     {% else %}
@@ -49,10 +61,18 @@
         <span class="nav-icon meetings-icon" aria-hidden="true"></span> Meetings
       </a>
       <a class="nav-link" href="{{ url_for('control.reporting') }}"
-         {% if request.endpoint == 'control.reporting' %}aria-current="page"{% endif %}>
+         {% if request.endpoint in ('control.reporting', 'control.compliance.review_vote') %}aria-current="page"{% endif %}>
         <span class="nav-icon reporting-icon" aria-hidden="true"></span> Reporting
       </a>
+      <a class="nav-link" href="{{ url_for('control.compliance.overview') }}"
+         {% if request.blueprint == 'control.compliance' and request.endpoint != 'control.compliance.review_vote' %}aria-current="page"{% endif %}>
+        <span class="nav-icon reporting-icon" aria-hidden="true"></span> Strikes
+      </a>
       {% if g.admin.privilege == 'Superadmin' %}
+        <a class="nav-link" href="{{ url_for('control.research.index') }}"
+           {% if request.blueprint == 'control.research' %}aria-current="page"{% endif %}>
+          <span class="nav-icon reporting-icon" aria-hidden="true"></span> Research
+        </a>
         <a class="nav-link" href="{{ url_for('control.audit_log') }}"
            {% if log_page %}aria-current="page"{% endif %}>
           <span class="nav-icon log-icon" aria-hidden="true"></span> Log

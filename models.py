@@ -19,6 +19,17 @@ db = SQLAlchemy(
     )
 )
 EXECUTIVE_FUNCTION_CODES = ("e", "ec", "executive", "executive committee")
+ATTENDANCE_CHOICES = (
+    ("unrecorded", "Unrecorded"),
+    ("present", "Present"),
+    ("late", "Late 15+ minutes"),
+    ("excused", "Excused"),
+    ("absent", "Absent (no reason)"),
+    ("duty", "VC duty"),
+)
+ATTENDANCE_STATUSES = tuple(status for status, _ in ATTENDANCE_CHOICES)
+ATTENDED_STATUSES = ("present", "late")
+EXCUSED_STATUSES = ("excused",)
 
 
 def normalize_email(value):
@@ -202,6 +213,7 @@ class MemberTenure(Timestamped, db.Model):
     sector = sa.Column(sa.Text)
     covering = sa.Column(sa.Text)
     exec_function = sa.Column(sa.Text)
+    left_on = sa.Column(sa.Date)
     is_senior_analyst = sa.Column(sa.Boolean, nullable=False, server_default=sa.false())
     identity_status = sa.Column(sa.Text)
     note = sa.Column(sa.Text)
@@ -213,29 +225,72 @@ class Meeting(Timestamped, db.Model):
     __tablename__ = "meetings"
     __table_args__ = (
         sa.CheckConstraint("academic_year ~ '^[0-9]{4}/[0-9]{2}$'", name="academic_year_format"),
-        sa.CheckConstraint("meeting_type IN ('ordinary', 'special', 'pitch')", name="type"),
+        sa.CheckConstraint("meeting_type IN ('training', 'weekly', 'workshop', 'social', 'agm', 'other', 'pitch')", name="type"),
     )
 
     meeting_id = sa.Column(sa.Integer, primary_key=True)
     meeting_at = sa.Column(sa.DateTime(timezone=True), nullable=False, unique=True)
     academic_year = sa.Column(sa.Text, nullable=False)
     meeting_type = sa.Column(sa.Text, nullable=False)
+    term_week = sa.Column(sa.Text)
+    counts_for_compliance = sa.Column(sa.Boolean, nullable=False, server_default=sa.true())
+    attendance_reviewed = sa.Column(sa.Boolean, nullable=False, server_default=sa.false())
 
     roster = db.relationship("MeetingMember")
 
 
 class MeetingMember(Timestamped, db.Model):
     __tablename__ = "meeting_members"
-    __table_args__ = (
-        sa.CheckConstraint("NOT attended OR (NOT excused AND absence_reason IS NULL)", name="absence_details"),
-    )
 
     meeting_id = sa.Column(sa.ForeignKey("meetings.meeting_id"), primary_key=True)
     member_id = sa.Column(sa.ForeignKey("members.member_id"), primary_key=True, index=True)
-    attended = sa.Column(sa.Boolean, nullable=False, server_default=sa.false())
-    excused = sa.Column(sa.Boolean, nullable=False, server_default=sa.false())
+    attended = sa.Column(sa.Text, nullable=False, server_default=sa.text("'unrecorded'"))
     absence_reason = sa.Column(sa.Text)
     notes = sa.Column(sa.Text)
+
+    __table_args__ = (
+        sa.CheckConstraint(
+            attended.in_(ATTENDANCE_STATUSES)
+            & (attended.not_in((*ATTENDED_STATUSES, "unrecorded")) | absence_reason.is_(None)),
+            name="attendance_and_absence_reason",
+        ),
+    )
+
+
+class CompliancePolicy(Timestamped, db.Model):
+    __tablename__ = "compliance_policies"
+    __table_args__ = (
+        sa.CheckConstraint("at_risk > 0 AND strike_limit > at_risk", name="thresholds"),
+    )
+
+    academic_year = sa.Column(sa.Text, primary_key=True)
+    at_risk = sa.Column(sa.Numeric(4, 1), nullable=False)
+    strike_limit = sa.Column(sa.Numeric(4, 1), nullable=False)
+    ladder = sa.Column(JSONB, nullable=False)
+
+
+class VoteComplianceReview(Timestamped, db.Model):
+    __tablename__ = "vote_compliance_reviews"
+
+    pitch_id = sa.Column(sa.ForeignKey("pitches.pitch_id"), primary_key=True)
+    member_id = sa.Column(sa.ForeignKey("members.member_id"), primary_key=True, index=True)
+    inadequate = sa.Column(sa.Boolean, nullable=False, server_default=sa.false())
+    reviewer_id = sa.Column(sa.ForeignKey("admins.admin_id"), nullable=False)
+
+
+class StrikeAdjustment(Timestamped, db.Model):
+    __tablename__ = "strike_adjustments"
+    __table_args__ = (sa.CheckConstraint("points <> 0 AND mod(points, 0.5) = 0", name="points"),)
+
+    adjustment_id = sa.Column(sa.Integer, primary_key=True)
+    member_id = sa.Column(sa.ForeignKey("members.member_id"), nullable=False, index=True)
+    academic_year = sa.Column(sa.Text, nullable=False, index=True)
+    points = sa.Column(sa.Numeric(4, 1), nullable=False)
+    reason = sa.Column(sa.Text, nullable=False)
+    approver_id = sa.Column(sa.ForeignKey("admins.admin_id"), nullable=False)
+    reverses_id = sa.Column(sa.ForeignKey("strike_adjustments.adjustment_id"), unique=True)
+    request_key = sa.Column(sa.Text, unique=True)
+    approver = db.relationship(Admin)
 
 
 class AuditLog(Timestamped, db.Model):
@@ -299,6 +354,7 @@ class Pitch(Timestamped, db.Model):
     begin_voting = sa.Column(sa.DateTime(timezone=True))
     end_voting = sa.Column(sa.DateTime(timezone=True))
     pitch_status = sa.Column(sa.Boolean, nullable=False, server_default=sa.false())
+    counts_for_compliance = sa.Column(sa.Boolean, nullable=False, server_default=sa.false())
     eligible_member_ids = sa.Column(sa.ARRAY(sa.Integer))
     voting_weights = sa.Column(JSONB)
     pitching_member_ids = sa.Column(sa.ARRAY(sa.Integer))

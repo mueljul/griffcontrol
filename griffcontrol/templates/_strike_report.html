@@ -1,0 +1,35 @@
+{% from "_compliance_controls.html" import events_table %}
+<section class="panel form-panel" aria-labelledby="strike-report-title">
+  <div class="panel-heading"><h2 id="strike-report-title">Strikes and Warnings</h2></div>
+  {% if report %}
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Member strike balances">
+      <table>
+        <thead>
+          <tr>
+            {% for key, (label, _) in strike_columns.items() %}
+              {% set current = strike_filters.column == key %}
+              {% set next_direction = 'desc' if current and strike_filters.direction == 'asc' else 'asc' %}
+              <th scope="col"{% if current %} aria-sort="{{ 'ascending' if strike_filters.direction == 'asc' else 'descending' }}"{% endif %}>
+                <a class="sort-link" href="{{ url_for('control.reporting', year=year, report='strikes', q=strike_filters.query,
+                                                     sort=key, direction=next_direction) }}">
+                  {{ label }}<span class="sort-mark" aria-hidden="true"></span>
+                </a>
+              </th>
+            {% endfor %}
+            <th scope="col">History</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in report %}
+            <tr id="strikes-member-{{ row.member.member_id }}">
+              <th scope="row">{{ row.member.name }}</th><td>{{ row.sector or '—' }}</td>
+              <td>{{ row.attendance }}</td><td>{{ row.voting }}</td><td>{{ row.adjustments }}</td>
+              <td><strong>{{ row.total }}</strong></td><td>{{ row.warnings }}</td><td>{{ row.standing }}</td>
+              <td>{% if row.events %}<details><summary>View events</summary>{{ events_table(row.events, london) }}</details>{% else %}—{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}<p class="panel-message">No members match this report.</p>{% endif %}
+</section>

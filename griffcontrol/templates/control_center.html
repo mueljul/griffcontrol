@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_pagination.html" import pagination %}
 {% block title %}Members{% endblock %}
 {% block content %}
   <header class="page-heading list-heading">
@@ -94,19 +95,7 @@
       </div>
       <footer class="table-footer">
         <span>Showing {{ page.first }}–{{ page.last }} of {{ page.total }} members</span>
-        {% if page.pages > 1 %}
-          <nav class="pagination" aria-label="Member pages">
-            {% if page.has_prev %}
-              <a class="button button-secondary" href="{{ url_for('control.members', year=selected_year, q=query, status=status, sort=sort, direction=direction, page=1) }}">First</a>
-              <a class="button button-secondary" href="{{ url_for('control.members', year=selected_year, q=query, status=status, sort=sort, direction=direction, page=page.prev_num) }}">Previous</a>
-            {% endif %}
-            <span>Page {{ page.page }} of {{ page.pages }}</span>
-            {% if page.has_next %}
-              <a class="button button-secondary" href="{{ url_for('control.members', year=selected_year, q=query, status=status, sort=sort, direction=direction, page=page.next_num) }}">Next</a>
-              <a class="button button-secondary" href="{{ url_for('control.members', year=selected_year, q=query, status=status, sort=sort, direction=direction, page=page.pages) }}">Last</a>
-            {% endif %}
-          </nav>
-        {% endif %}
+        {{ pagination(page, 'Member pages', 'control.members', dict(year=selected_year, q=query, status=status, sort=sort, direction=direction)) }}
       </footer>
     {% else %}
       <div class="empty-state">

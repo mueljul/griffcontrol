@@ -3,7 +3,7 @@
 import sqlalchemy as sa
 from sqlalchemy.schema import AddConstraint, CreateColumn
 
-from models import db
+from models import Meeting, MeetingMember, db
 from setup.activity import backfill_university_years, ensure_activity_triggers
 from setup.audit import ensure_audit_triggers
 
@@ -108,11 +108,58 @@ def ensure_timestamp_triggers(connection):
             """)
 
 
+def upgrade_meeting_attendance(connection, inspector):
+    columns = {column["name"]: column["type"] for column in inspector.get_columns(MeetingMember.__tablename__)}
+    checks = {check["name"] for check in inspector.get_check_constraints(MeetingMember.__tablename__)}
+    boolean_attended = isinstance(columns.get("attended"), sa.Boolean)
+    old_checks = {"ck_meeting_members_absence_details", "ck_meeting_members_attendance_status"} & checks
+    if not boolean_attended and "excused" not in columns and not old_checks:
+        return
+
+    for name in sorted(old_checks):
+        connection.exec_driver_sql(f"ALTER TABLE meeting_members DROP CONSTRAINT {name}")
+    if boolean_attended:
+        connection.exec_driver_sql("ALTER TABLE meeting_members ALTER COLUMN attended DROP DEFAULT")
+        connection.exec_driver_sql("""
+            ALTER TABLE meeting_members ALTER COLUMN attended TYPE text USING (
+                CASE WHEN attended THEN 'present' WHEN excused THEN 'excused' ELSE 'absent' END
+            )
+        """)
+    if "excused" in columns and connection.exec_driver_sql("""
+        SELECT EXISTS (
+            SELECT FROM meeting_members WHERE excused AND attended NOT IN ('excused', 'duty')
+        )
+    """).scalar_one():
+        raise SchemaError("Some legacy excused flags conflict with attendance status. Review them before running setup.")
+    connection.exec_driver_sql("""
+        ALTER TABLE meeting_members DROP COLUMN IF EXISTS excused, ALTER COLUMN attended SET DEFAULT 'unrecorded'
+    """)
+    inspector.clear_cache()
+
+
+def remove_unused_incident_table(connection, inspector):
+    if not inspector.has_table("incident_outcomes"):
+        return
+    connection.exec_driver_sql("LOCK TABLE incident_outcomes IN ACCESS EXCLUSIVE MODE")
+    if connection.exec_driver_sql("SELECT EXISTS (SELECT FROM incident_outcomes)").scalar_one():
+        raise SchemaError("The retired incident_outcomes table still contains records. Preserve them before removing it.")
+    connection.exec_driver_sql("DROP TABLE incident_outcomes")
+
+
 def ensure_schema(connection):
     inspector = sa.inspect(connection)
+    remove_unused_incident_table(connection, inspector)
     for table in db.metadata.sorted_tables:
         if inspector.has_table(table.name):
+            if table is MeetingMember.__table__:
+                upgrade_meeting_attendance(connection, inspector)
+            add_meeting_flags = table is Meeting.__table__ and "counts_for_compliance" not in {
+                column["name"] for column in inspector.get_columns(table.name)
+            }
             ensure_columns(connection, inspector, table)
+            if add_meeting_flags:
+                connection.execute(sa.update(Meeting).where(Meeting.meeting_type == "social")
+                                   .values(counts_for_compliance=False))
             ensure_constraints(connection, inspector, table)
         else:
             table.create(connection)

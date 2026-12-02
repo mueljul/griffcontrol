@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_pagination.html" import pagination %}
 {% block title %}Pitch Station{% endblock %}
 {% macro pitch_url(number=1, column=sort, order=direction) -%}
   {{ url_for('control.pitch_station', page=number, sort=column, direction=order, **filters) }}
@@ -103,19 +104,7 @@
       </div>
       <footer class="table-footer">
         <span>Showing {{ page.first }}–{{ page.last }} of {{ page.total }} {{ "pitch" if page.total == 1 else "pitches" }}</span>
-        {% if page.pages > 1 %}
-          <nav class="pagination" aria-label="Pitch pages">
-            {% if page.has_prev %}
-              <a class="button button-secondary" href="{{ pitch_url(1) }}">First</a>
-              <a class="button button-secondary" href="{{ pitch_url(page.prev_num) }}">Previous</a>
-            {% endif %}
-            <span>Page {{ page.page }} of {{ page.pages }}</span>
-            {% if page.has_next %}
-              <a class="button button-secondary" href="{{ pitch_url(page.next_num) }}">Next</a>
-              <a class="button button-secondary" href="{{ pitch_url(page.pages) }}">Last</a>
-            {% endif %}
-          </nav>
-        {% endif %}
+        {{ pagination(page, 'Pitch pages', 'control.pitch_station', dict(filters, sort=sort, direction=direction)) }}
       </footer>
     {% else %}
       <div class="empty-state">

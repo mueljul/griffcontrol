@@ -16,8 +16,8 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from models import (
-    Asset, Course, Discipline, FundFunction, FundSettings, Meeting, MeetingMember, Member, MemberTenure, Pitch, SourceRow,
-    VotingRecord, db, normalize_email
+    ATTENDANCE_STATUSES, Asset, Course, Discipline, FundFunction, FundSettings, Meeting, MeetingMember, Member,
+    MemberTenure, Pitch, SourceRow, VotingRecord, db, normalize_email,
 )
 from setup import database
 from setup.activity import LONDON, configure_academic_year, normalize_academic_year, refresh_member_activity
@@ -84,6 +84,18 @@ def identifier(value):
     return value
 
 
+def boolean_value(value):
+    if value in (0, 1):
+        return bool(value)
+    text = str(value).strip().lower()
+    if not text:
+        return None
+    boolean = {"true": True, "false": False, "1": True, "0": False}.get(text)
+    if boolean is None:
+        raise ValueError
+    return boolean
+
+
 def cell_value(column, value):
     if value is None:
         return None
@@ -98,12 +110,13 @@ def cell_value(column, value):
         items = value.split(",") if isinstance(value, str) else (value,)
         return tuple(dict.fromkeys(identifier(item.strip() if isinstance(item, str) else item) for item in items))
     if isinstance(column.type, sa.Boolean):
-        if value in (0, 1):
-            return bool(value)
-        boolean = {"true": True, "false": False, "1": True, "0": False}.get(str(value).lower())
-        if boolean is None:
-            raise ValueError
-        return boolean
+        return boolean_value(value)
+    if column is MeetingMember.__table__.c.attended:
+        status = str(value).lower()
+        return status if status in ATTENDANCE_STATUSES else boolean_value(value)
+    if column is Meeting.__table__.c.meeting_type:
+        meeting_type = str(value).lower()
+        return {"ordinary": "weekly", "special": "other"}.get(meeting_type, meeting_type)
     if isinstance(column.type, sa.Integer):
         if column.primary_key or column.foreign_keys:
             return identifier(value)
@@ -150,8 +163,8 @@ def read_workbook(path):
             columns = {}
             for index, header in enumerate(headers):
                 name = column_name(table_name, header)
-                legacy_role = table_name == "members_tenure" and name == "fund_function"
-                if name in MANAGED_COLUMNS or (name not in table.c and not legacy_role):
+                legacy_field = (table_name, name) in {("members_tenure", "fund_function"), ("meeting_members", "excused")}
+                if name in MANAGED_COLUMNS or (name not in table.c and not legacy_field):
                     continue
                 if name in columns.values():
                     raise WorkbookRow(sheet.title, 1, {}).error(f"multiple columns map to {name}")
@@ -166,7 +179,12 @@ def read_workbook(path):
                     if raw is None:
                         continue
                     try:
-                        value = cell_value(table.c[name], raw) if name in table.c else str(raw).strip()
+                        if name in table.c:
+                            value = cell_value(table.c[name], raw)
+                        elif name == "excused":
+                            value = boolean_value(raw)
+                        else:
+                            value = str(raw).strip()
                     except (TypeError, ValueError, OverflowError, InvalidOperation) as error:
                         if name == "vote_recorded" and isinstance(raw, str) and raw.strip()[:1].isalpha():
                             recorded_note = raw
@@ -185,6 +203,11 @@ def read_workbook(path):
                     if table_name == "pitches":
                         begin, end = row.values.get("begin_voting"), row.values.get("end_voting")
                         row.values.setdefault("pitch_status", bool(begin and end and begin <= now < end))
+                    if table_name == "meeting_members":
+                        status = row.values.get("attended")
+                        excused = row.values.pop("excused", False)
+                        if status is None or isinstance(status, bool):
+                            row.values["attended"] = "present" if status else "excused" if excused else "absent"
                     data[table_name].append(row)
     finally:
         book.close()

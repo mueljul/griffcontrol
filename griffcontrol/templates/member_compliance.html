@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_compliance_controls.html" import events_table %}
+{% block title %}Compliance{% endblock %}
+{% block content %}
+  <div class="page-heading reporting-heading">
+    <h1>My compliance</h1>
+    <form class="report-filters" method="get" action="{{ url_for('member_portal.compliance') }}">
+      <div class="report-picker">
+        <label for="member-compliance-year">Academic year</label>
+        <select id="member-compliance-year" name="year" data-submit-on-change>
+          {% for entry in years %}<option value="{{ entry }}"{% if entry == year %} selected{% endif %}>{{ entry }}</option>{% endfor %}
+        </select>
+      </div>
+      <button class="button button-secondary" type="submit">View</button>
+    </form>
+  </div>
+  <dl class="stats">
+    <div class="stat"><dt>Strikes</dt><dd>{{ balance.total }}</dd></div>
+    <div class="stat"><dt>Warnings</dt><dd>{{ balance.warnings }}</dd></div>
+    <div class="stat"><dt>Standing</dt><dd class="standing-value">{{ balance.standing }}</dd></div>
+  </dl>
+  <section class="panel form-panel" aria-labelledby="compliance-history-title">
+    <div class="panel-heading"><h2 id="compliance-history-title">Strikes and warnings for {{ year }}</h2></div>
+    {{ events_table(balance.events, london) }}
+    <p class="panel-message">The at-risk threshold is {{ policy.at_risk }} strikes. Executive review starts at {{ policy.strike_limit }}.</p>
+  </section>
+{% endblock %}

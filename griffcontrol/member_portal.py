@@ -1,6 +1,6 @@
 """Active members' profile, enrolments and pitch ballots."""
 
-from datetime import date, datetime, time, timezone
+from datetime import datetime, timezone
 
 import sqlalchemy as sa
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
@@ -8,18 +8,19 @@ from sqlalchemy.orm import joinedload
 
 from .audit import identify_write
 from .auth import enrolled_in, member_is_active, tenure_year
+from .compliance import compliance_policy, strike_balances
 from .forms import BallotForm, FUND_FUNCTION_CHOICES, fund_function_option
 from .reporting import (
     BALLOTS, PASS_PERCENT, annual_tenures, ballot_from_record, member_names, pitch_totals,
-    recorded_ballots, snapshot_weights, voter_id_expression,
+    recorded_ballots, required_ballots, snapshot_weights, voter_id_expression,
 )
 from models import Account, Member, MemberTenure, Pitch, SourceRow, VotingRecord, db, normalize_email
-from setup.activity import LONDON, normalize_academic_year
+from setup.activity import LONDON, current_academic_year, normalize_academic_year
 
 
 member_portal = Blueprint("member_portal", __name__, url_prefix="/member")
 LIVE_SOURCE = "web"
-DIRECTION_BALLOTS = {"buy": ("B", "DB", "Abstain"), "sell": ("S", "H", "Abstain")}
+DIRECTION_BALLOTS = {"buy": ("B", "DB"), "sell": ("S", "H")}
 
 
 def voting_open(now):
@@ -85,34 +86,89 @@ def member_vote_records(member_id):
     )
 
 
+def ballot_saved_at(record):
+    saved = record.submitted_at or record.vote_recorded
+    if saved is not None:
+        return (saved if saved.tzinfo is not None else saved.replace(tzinfo=LONDON)).astimezone(timezone.utc)
+
+
 def ballot_history_order(entry):
     record, _ = entry
-    saved = record.submitted_at or record.vote_recorded or datetime.combine(record.pitch.recorded_date or date.min, time.min)
-    if saved.tzinfo is None:
-        saved = saved.replace(tzinfo=LONDON)
-    return saved.astimezone(timezone.utc), record.record_id
+    return ballot_saved_at(record) or datetime.min.replace(tzinfo=timezone.utc), record.record_id
+
+
+def pitch_name(pitch):
+    return pitch.asset.display_name.casefold(), (pitch.side or "").casefold()
+
+
+HISTORY_COLUMNS = {
+    "date": ("Pitch date", lambda row: row[0].pitch.recorded_date),
+    "pitch": ("Pitch", lambda row: pitch_name(row[0].pitch)),
+    "vote": ("Your vote", lambda row: row[1].label.casefold()),
+    "saved": ("Last saved (London)", lambda row: ballot_saved_at(row[0])),
+    "reason": ("Reason", lambda row: row[0].reason.casefold() if row[0].reason else None),
+    "feedback": ("Feedback", lambda row: row[0].feedback.casefold() if row[0].feedback else None),
+}
+RESULT_COLUMNS = {
+    "date": ("Pitch date", lambda row: row[0].recorded_date),
+    "pitch": ("Pitch", lambda row: pitch_name(row[0])),
+    "turnout": ("Turnout", lambda row: row[1].turnout),
+    "for": ("For", lambda row: row[1].votes_for),
+    "against": ("Against", lambda row: row[1].votes_against),
+    "abstained": ("Abstained", lambda row: row[1].abstentions),
+    "unweighted": ("Unweighted support", lambda row: row[1].support),
+    "weighted": ("Weighted support", lambda row: row[2].support),
+    "outcome": ("Outcome", lambda row: (row[2].outcome or "No decision").casefold()),
+}
+
+
+def sort_voting_table(rows, columns, prefix, default_column):
+    column = request.args.get(f"{prefix}_sort", default_column)
+    if column not in columns:
+        column = default_column
+    direction = request.args.get(f"{prefix}_direction")
+    if direction not in {"asc", "desc"}:
+        direction = "desc" if column == default_column else "asc"
+    key = columns[column][1]
+    present, missing = [], []
+    for row in rows:
+        value = key(row)
+        if value is None:
+            missing.append(row)
+        else:
+            present.append((value, row))
+    present.sort(key=lambda item: item[0], reverse=direction == "desc")
+    return [row for _, row in present] + missing, {"column": column, "direction": direction}
+
+
+def member_years(member_id):
+    years = db.session.scalars(sa.select(MemberTenure.academic_year).where(MemberTenure.member_id == member_id))
+    return {year for value in years if (year := normalized_year(value))}
+
+
+def own_ballots(member_id, pitch_ids=None):
+    if pitch_ids is not None and not pitch_ids:
+        return {}
+    query = member_vote_records(member_id)
+    if pitch_ids is None:
+        query = query.options(joinedload(VotingRecord.pitch).joinedload(Pitch.asset))
+    else:
+        query = query.where(VotingRecord.pitch_id.in_(pitch_ids))
+    own = {}
+    for record in db.session.scalars(query):
+        ballot = ballot_from_record(record.vote, record.vote_state)
+        previous = own.get(record.pitch_id)
+        if ballot and (previous is None or (previous[1].kind == "missing" and ballot.kind != "missing")):
+            own[record.pitch_id] = (record, ballot)
+    return own
 
 
 @member_portal.get("")
 @member_portal.get("/")
 def index():
     member_id = g.member.member_id
-    tenures = db.session.scalars(
-        sa.select(MemberTenure).options(joinedload(MemberTenure.fund_function))
-        .where(MemberTenure.member_id == member_id)
-        .order_by(tenure_year().desc(), MemberTenure.member_year_id.desc())
-    ).all()
-    own = {}
-    records = db.session.scalars(
-        member_vote_records(member_id).options(joinedload(VotingRecord.pitch).joinedload(Pitch.asset))
-    )
-    for record in records:
-        ballot = ballot_from_record(record.vote, record.vote_state)
-        previous = own.get(record.pitch_id)
-        if ballot and (previous is None or (previous[1].kind == "missing" and ballot.kind != "missing")):
-            own[record.pitch_id] = (record, ballot)
     now = db.session.scalar(sa.select(sa.func.clock_timestamp()))
-    years = {year for tenure in tenures if (year := normalized_year(tenure.academic_year))}
+    years = member_years(member_id)
     open_pitches = db.session.scalars(
         sa.select(Pitch).options(joinedload(Pitch.asset))
         .where(voting_open(now),
@@ -122,6 +178,28 @@ def index():
                sa.func.lower(sa.func.btrim(Pitch.side)).in_(tuple(DIRECTION_BALLOTS)))
         .order_by(Pitch.end_voting, Pitch.pitch_id)
     ).all()
+    own = own_ballots(member_id, [pitch.pitch_id for pitch in open_pitches])
+    presenters = member_names({member_id for pitch in open_pitches for member_id in pitch.pitching_member_ids or []})
+    return render_template("member_portal.html", open_pitches=open_pitches, own=own, presenters=presenters, london=LONDON)
+
+
+@member_portal.get("/details")
+def details():
+    member_id = g.member.member_id
+    tenures = db.session.scalars(
+        sa.select(MemberTenure).options(joinedload(MemberTenure.fund_function))
+        .where(MemberTenure.member_id == member_id)
+        .order_by(tenure_year().desc(), MemberTenure.member_year_id.desc())
+    ).all()
+    return render_template("member_details.html", member=g.member, tenures=tenures, role_name=role_name)
+
+
+@member_portal.get("/voting-history")
+def voting_history():
+    member_id = g.member.member_id
+    now = db.session.scalar(sa.select(sa.func.clock_timestamp()))
+    years = member_years(member_id)
+    own = own_ballots(member_id)
     closed_pitches = db.session.scalars(
         sa.select(Pitch).options(joinedload(Pitch.asset))
         .where(
@@ -136,24 +214,39 @@ def index():
         .order_by(Pitch.recorded_date.desc().nulls_last(), Pitch.pitch_id.desc())
     ).all()
     ballots = recorded_ballots([pitch.pitch_id for pitch in closed_pitches])
+    required = {pitch.pitch_id: required_ballots(pitch, ballots.get(pitch.pitch_id, {})) for pitch in closed_pitches}
     ids_by_year = {}
     for pitch in closed_pitches:
-        ids = ids_by_year.setdefault(normalized_year(pitch.effective_year), set())
         if pitch.voting_weights is None:
-            roster = pitch.eligible_member_ids
-            ids.update(voter for voter in (ballots.get(pitch.pitch_id, {}) if roster is None else roster)
-                       if isinstance(voter, int))
+            ids = ids_by_year.setdefault(normalized_year(pitch.effective_year), set())
+            ids.update(voter for voter in required[pitch.pitch_id] if isinstance(voter, int))
     annual = {year: annual_tenures(ids, year) for year, ids in ids_by_year.items() if year and ids}
-    closed = [
-        (pitch, *pitch_totals(pitch, ballots.get(pitch.pitch_id, {}), annual.get(normalized_year(pitch.effective_year), {})))
-        for pitch in closed_pitches
-    ]
+    closed = []
+    for pitch in closed_pitches:
+        tenures = annual.get(normalized_year(pitch.effective_year), {})
+        closed.append((pitch, *pitch_totals(pitch, required[pitch.pitch_id], tenures)))
     history = sorted(own.values(), key=ballot_history_order, reverse=True)
-    presenters = member_names({member_id for pitch in open_pitches for member_id in pitch.pitching_member_ids or []})
-    return render_template(
-        "member_portal.html", member=g.member, tenures=tenures, role_name=role_name, open_pitches=open_pitches, own=own,
-        history=history, closed=closed, presenters=presenters, london=LONDON, pass_percent=PASS_PERCENT,
-    )
+    history, history_sort = sort_voting_table(history, HISTORY_COLUMNS, "history", "saved")
+    closed, results_sort = sort_voting_table(closed, RESULT_COLUMNS, "results", "date")
+    return render_template("member_voting_history.html", history=history, closed=closed, london=LONDON,
+                           history_columns=HISTORY_COLUMNS, result_columns=RESULT_COLUMNS, history_sort=history_sort,
+                           results_sort=results_sort, pass_percent=PASS_PERCENT)
+
+
+@member_portal.get("/compliance")
+def compliance():
+    now = datetime.now(LONDON)
+    years = sorted(member_years(g.member.member_id), reverse=True)
+    if not years:
+        abort(404)
+    requested = request.args.get("year")
+    current = current_academic_year(now.date())
+    year = normalized_year(requested) if requested else (current if current in years else years[0])
+    if year not in years:
+        abort(404)
+    policy = compliance_policy(year)
+    balance = strike_balances(year, now, {g.member.member_id: g.member}, policy)[0]
+    return render_template("member_compliance.html", years=years, year=year, balance=balance, policy=policy, london=LONDON)
 
 
 @member_portal.route("/pitches/<int:pitch_id>/vote", methods=["GET", "POST"])
@@ -200,7 +293,7 @@ def vote(pitch_id):
     if not writing and record is not None:
         saved_ballot = ballot_from_record(record.vote, record.vote_state)
         form.vote.data = saved_ballot.code if saved_ballot and saved_ballot.code in choices else ""
-    form.vote.choices = [(code, BALLOTS[code].label if code != "Abstain" else code) for code in choices]
+    form.vote.choices = [(code, BALLOTS[code].label) for code in choices]
     if form.validate_on_submit():
         now = db.session.scalar(sa.select(sa.func.clock_timestamp()))
         if not pitch.begin_voting <= now < pitch.end_voting:
@@ -224,7 +317,7 @@ def vote(pitch_id):
         record.vote_recorded = now.astimezone(LONDON).replace(tzinfo=None)
         db.session.commit()
         flash("Your ballot was saved.", "success")
-        return redirect(url_for("member_portal.index", _anchor=f"ballot-history-{pitch_id}"))
+        return redirect(url_for("member_portal.voting_history", _anchor=f"ballot-history-{pitch_id}"))
     return render_template(
         "ballot.html", pitch=pitch, form=form, record=record, london=LONDON,
         presenters=member_names(pitch.pitching_member_ids or []),
