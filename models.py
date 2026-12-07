@@ -4,7 +4,7 @@ from email.headerregistry import Address
 import sqlalchemy as sa
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import deferred, validates
+from sqlalchemy.orm import deferred, validates, attribute_keyed_dict
 
 
 db = SQLAlchemy(
@@ -435,4 +435,26 @@ class VotingRecord(Timestamped, db.Model):
     excel_row = sa.Column(sa.Integer)
     source_cell = sa.Column(sa.Text)
 
+    primary_driver_code = sa.Column(sa.Text)
+    sentiment_ratings = db.relationship(
+        "VoteSentiment",
+        collection_class=attribute_keyed_dict("item_code"),
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
     pitch = db.relationship(Pitch)
+
+
+class VoteSentiment(Timestamped, db.Model):
+    __tablename__ = "vote_sentiments"
+    __table_args__ = (
+        sa.CheckConstraint("score BETWEEN -2 AND 2", name="score_range"),
+    )
+
+    record_id = sa.Column(
+        sa.ForeignKey("voting_records.record_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    item_code = sa.Column(sa.Text, primary_key=True)
+    score = sa.Column(sa.Numeric(4, 2))

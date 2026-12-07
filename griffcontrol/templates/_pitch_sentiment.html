@@ -1,0 +1,131 @@
+{% from "_sentiment_scores.html" import score, no_score %}
+
+{% macro mean_score(value) %}
+  {% set mean = value|float %}
+  <svg class="pitch-mean-bar" viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true">
+    <rect class="pitch-mean-track" x="0" y="2" width="100" height="8"/>
+    {% if mean %}
+    <rect class="{{ 'pitch-mean-positive' if mean > 0 else 'pitch-mean-negative' }}"
+          x="{{ 50 + mean * 25 if mean < 0 else 50 }}" y="2" width="{{ mean|abs * 25 }}" height="8"/>
+    {% endif %}
+    <line x1="50" x2="50" y1="0" y2="12"/>
+  </svg>
+  <span class="pitch-mean-value">
+    {{ ('%+.2f' if value > 0 else '%.2f')|format(value) if value is not none else no_score() }}
+  </span>
+{% endmacro %}
+
+{% if report.sentiment %}
+  <p class="pitch-score-legend" id="pitch-score-legend">
+    −2 to +2 · 0.00 Neutral · Insuff. Insufficient information · — No rating
+  </p>
+  <div class="table-scroll report-scroll pitch-score-scroll" tabindex="0" role="region"
+       aria-label="Member sentiment scores" aria-describedby="pitch-score-legend">
+    <table class="pitch-score-table">
+      <thead>
+        <tr>
+          <th class="pitch-score-name" scope="col">Member</th>
+          {% for code, label in sentiment_labels.items() %}
+          <th scope="col">
+            {% if code in sentiment_headings %}
+            <abbr title="{{ label }}">{{ sentiment_headings[code] }}</abbr>
+            {% else %}
+            {{ label }}
+            {% endif %}
+          </th>
+          {% endfor %}
+          <th scope="col"><span class="sr-only">Selected drivers</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ballot in report.ballots %}
+        {% set scores = ballot.sentiment_scores %}
+        {% set drivers = sentiment_drivers|select('in', scores)|list %}
+        {% set detail_id = 'pitch-drivers-' ~ loop.index %}
+        <tr>
+          <th class="pitch-score-name" scope="row">{{ ballot.name }}</th>
+          {% for code in sentiment_labels %}
+          <td>{{ score(scores[code], compact=true) if code in scores else no_score() }}</td>
+          {% endfor %}
+          <td>
+            {% if drivers %}
+            <button class="button button-text row-details-toggle" type="button" data-row-details
+                    aria-expanded="false" aria-controls="{{ detail_id }}">Drivers<span class="sr-only"> for {{ ballot.name }}</span></button>
+            {% else %}
+            <span aria-hidden="true">—</span><span class="sr-only">No drivers selected</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% if drivers %}
+        <tr class="pitch-driver-row" id="{{ detail_id }}" hidden>
+          <td colspan="{{ sentiment_labels|length + 2 }}">
+            <ul class="pitch-driver-list" aria-label="Selected drivers for {{ ballot.name }}">
+              {% for code in drivers %}
+              <li>
+                <span>{{ sentiment_labels[code.split('.')[0]] }} · {{ sentiment_drivers[code] }}</span>
+                {{ score(scores[code]) }}
+              </li>
+              {% endfor %}
+            </ul>
+          </td>
+        </tr>
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <section class="panel-form pitch-sentiment-summary" aria-labelledby="pitch-sentiment-summary-title">
+    <h3 id="pitch-sentiment-summary-title">Sentiment summary</h3>
+    <p>{{ report.sentiment.ballots }} {{ 'ballot' if report.sentiment.ballots == 1 else 'ballots' }} with sentiment · Mean scores from −2 to +2</p>
+    <ul class="pitch-mean-list">
+      {% for item in report.sentiment.categories %}
+      <li>
+        <span>{{ item.label }}
+          <small>{{ item.rated }} rated{% if item.insufficient %} · {{ item.insufficient }} insufficient{% endif %}</small>
+        </span>
+        {{ mean_score(item.mean) }}
+      </li>
+      {% endfor %}
+    </ul>
+
+    {% if report.sentiment.drivers %}
+    {% set driver_groups = dict(report.sentiment.drivers|groupby('category')) %}
+    <section class="pitch-driver-breakdown" aria-labelledby="pitch-driver-breakdown-title">
+      <h4 id="pitch-driver-breakdown-title">Driver breakdown</h4>
+      {% for code, label in sentiment_labels.items() if code in driver_groups %}
+      {% set drivers = driver_groups[code]|sort(attribute='selected_share', reverse=true) %}
+      <details class="pitch-driver-group"{% if loop.first %} open{% endif %}>
+        <summary>{{ label }} <small>{{ drivers|length }} {{ 'driver' if drivers|length == 1 else 'drivers' }}</small></summary>
+        <div class="pitch-driver-stat pitch-driver-stat-heading" aria-hidden="true">
+          <span>Driver</span>
+          <div>Mean score
+            <div class="pitch-driver-scale"><span>−2</span><span>0</span><span>+2</span></div>
+          </div>
+          <span class="pitch-driver-selected">Selected</span>
+        </div>
+        <ol class="pitch-driver-stats" aria-label="{{ label }} drivers">
+          {% for item in drivers %}
+          <li class="pitch-driver-stat">
+            <div>
+              {{ item.label }}
+              {% if item.insufficient %}<small>{{ item.rated }} rated · {{ item.insufficient }} insufficient</small>{% endif %}
+            </div>
+            <div class="pitch-driver-mean">
+              <span class="sr-only">Mean score</span>{{ mean_score(item.mean) }}
+            </div>
+            <div class="pitch-driver-selected">
+              <span class="sr-only">Selected</span>{{ item.rated + item.insufficient }} of {{ report.sentiment.ballots }}
+              <small>({{ '%.1f%%'|format(item.selected_share * 100) }})</small>
+            </div>
+          </li>
+          {% endfor %}
+        </ol>
+      </details>
+      {% endfor %}
+    </section>
+    {% endif %}
+  </section>
+{% else %}
+  <p class="panel-message">No sentiment responses recorded for this pitch.</p>
+{% endif %}

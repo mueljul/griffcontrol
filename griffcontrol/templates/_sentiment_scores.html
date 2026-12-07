@@ -1,0 +1,17 @@
+{% macro score(value, compact=false) -%}
+  {% if value is none -%}
+    {% if compact -%}
+    <abbr class="pitch-score-note" title="Insufficient information">Insuff.</abbr>
+    {%- else -%}
+    <span class="pitch-score-note">Insufficient information</span>
+    {%- endif %}
+  {%- else -%}
+    <span class="pitch-score {{ 'pitch-score-positive' if value > 0 else 'pitch-score-negative' if value < 0 else 'pitch-score-neutral' }}">
+      {{ ('%+.2f' if value > 0 else '%.2f')|format(value) }}
+    </span>
+  {%- endif %}
+{%- endmacro %}
+
+{% macro no_score() -%}
+  <span aria-hidden="true">—</span><span class="sr-only">No rating</span>
+{%- endmacro %}

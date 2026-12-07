@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_report_matrix.html" import percent %}
+{% from "_sentiment_scores.html" import score, no_score %}
 {% macro sortable_headings(columns, section) %}
   {% set history_table = section == 'voting-history' %}
   {% set active_sort = history_sort if history_table else results_sort %}
@@ -23,11 +24,13 @@
   <section id="voting-history" class="panel form-panel" aria-labelledby="history-title">
     <div class="panel-heading"><h2 id="history-title">My voting history</h2></div>
     {% if history %}
-      <div class="table-scroll" tabindex="0" role="region" aria-label="My ballots">
+      <div class="table-scroll history-scroll" tabindex="0" role="region" aria-label="My ballots">
         <table>
           <thead><tr>{{ sortable_headings(history_columns, 'voting-history') }}</tr></thead>
           <tbody>
             {% for record, ballot in history %}
+              {% set ratings = record.sentiment_ratings if ballot.kind != 'missing' else {} %}
+              {% set detail_id = 'history-sentiment-' ~ record.pitch_id %}
               <tr id="ballot-history-{{ record.pitch_id }}">
                 <td>{{ record.pitch.recorded_date.strftime('%d %b %Y') if record.pitch.recorded_date else '—' }}</td>
                 <th scope="row">{{ record.pitch.side or '' }} {{ record.pitch.asset.display_name }}</th><td>{{ ballot.label }}</td>
@@ -38,8 +41,42 @@
                     <time datetime="{{ record.vote_recorded.isoformat() }}">{{ record.vote_recorded.strftime('%d %b %Y, %H:%M:%S') }}</time>
                   {% else %}—{% endif %}
                 </td>
+                <td class="history-sentiment-cell">
+                  {{ score(ratings['overall'].score, compact=true) if 'overall' in ratings else no_score() }}
+                  {% if ratings %}
+                    <button type="button" class="button button-text row-details-toggle" data-row-details
+                            aria-expanded="false" aria-controls="{{ detail_id }}">Details<span class="sr-only"> for {{ record.pitch.asset.display_name }}</span></button>
+                  {% endif %}
+                </td>
                 <td class="ballot-text">{{ record.reason or '—' }}</td><td class="ballot-text">{{ record.feedback or '—' }}</td>
               </tr>
+              {% if ratings %}
+                <tr class="history-sentiment-row" id="{{ detail_id }}" hidden>
+                  <td colspan="{{ history_columns|length }}">
+                    <section class="history-sentiment" aria-labelledby="{{ detail_id }}-title">
+                      <h3 id="{{ detail_id }}-title">Sentiment for {{ record.pitch.asset.display_name }}</h3>
+                      <dl class="history-sentiment-categories">
+                        {% for code, label in category_labels.items() %}
+                          {% set drivers = drivers_by_category[code]|selectattr('0', 'in', ratings)|list %}
+                          <div>
+                            <dt>{{ label }}</dt>
+                            <dd>
+                              {{ score(ratings[code].score) if code in ratings else no_score() }}
+                              {% if drivers %}
+                                <ul class="history-sentiment-drivers" aria-label="Selected drivers">
+                                  {% for driver_code, driver_label in drivers %}
+                                    <li><span>{{ driver_label }}</span> {{ score(ratings[driver_code].score) }}</li>
+                                  {% endfor %}
+                                </ul>
+                              {% endif %}
+                            </dd>
+                          </div>
+                        {% endfor %}
+                      </dl>
+                    </section>
+                  </td>
+                </tr>
+              {% endif %}
             {% endfor %}
           </tbody>
         </table>

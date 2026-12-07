@@ -8,10 +8,12 @@ from wtforms import (
     BooleanField, DateField, DateTimeLocalField, Form, HiddenField, PasswordField, RadioField, SelectField,
     SelectMultipleField, StringField, TextAreaField,
 )
+from decimal import Decimal, InvalidOperation
 from wtforms.fields import EmailField
 from wtforms.validators import AnyOf, DataRequired, EqualTo, InputRequired, Length, Optional, ValidationError
 
 from .asset_choices import COUNTRIES, CURRENCIES
+from .sentiment import CATEGORY_LABELS, DRIVER_LABELS
 from models import ATTENDANCE_CHOICES, ATTENDED_STATUSES, EXECUTIVE_FUNCTION_CODES, FundFunction, Member, db, parse_email
 from setup.activity import LONDON
 from setup.setup_db import validate_password as password_policy
@@ -53,6 +55,8 @@ PITCH_STATUS_CHOICES = [
     ("closed", "Closed")
 ]
 ASSET_CONFIRMATION_MESSAGE = "Add the asset first, then confirm it is correct."
+
+CORE_ITEMS = ("overall", *CATEGORY_LABELS)
 
 
 def london_instant(field, existing=None):
@@ -124,6 +128,48 @@ class SetPasswordForm(NewPasswordForm):
 class ChangePasswordForm(NewPasswordForm):
     current_password = PasswordField("Current password", validators=[InputRequired(), Length(max=1024)])
 
+
+def read_sentiment(form_data):
+    drivers = set(form_data.getlist("driver"))
+    insufficient = set(form_data.getlist("sentiment_insufficient"))
+
+    if drivers - DRIVER_LABELS.keys():
+        raise ValueError("Select drivers from the list.")
+
+    items = (*CORE_ITEMS, *sorted(drivers))
+    if insufficient.difference(CORE_ITEMS):
+        raise ValueError("Choose a rating for each selected driver.")
+
+    driver_categories = {code.split(".", 1)[0] for code in drivers}
+    ratings = {}
+    for code in items:
+        values = form_data.getlist(f"sentiment.{code}")
+
+        if code in insufficient:
+            if any(values):
+                raise ValueError("Choose either a score or Insufficient information.")
+            ratings[code] = None
+            continue
+
+        if len(values) != 1 or not values[0]:
+            if code in DRIVER_LABELS:
+                raise ValueError(f"Choose a rating for {DRIVER_LABELS[code]}.")
+            raise ValueError("Choose a rating or Insufficient information for each category and the overall gauge.")
+
+        try:
+            score = Decimal(values[0])
+        except InvalidOperation as error:
+            raise ValueError("Enter a score from −2 to +2.") from error
+
+        if not score.is_finite() or not -2 <= score <= 2 or score.as_tuple().exponent < -2:
+            raise ValueError("Enter a score from −2 to +2, with up to two decimal places.")
+
+        if code in CATEGORY_LABELS and code not in driver_categories:
+            raise ValueError(f"Select at least one driver for {CATEGORY_LABELS[code]}.")
+
+        ratings[code] = score
+
+    return ratings
 
 class BallotForm(FlaskForm):
     vote = RadioField("Your vote", validators=[InputRequired(message="Choose your vote.")])

@@ -31,6 +31,7 @@ from .reporting import (
     ATTENDANCE_LEGEND, BALLOTS, PASS_PERCENT, annual_tenures, build_attendance_report, build_pitch_results, build_voting_report,
     member_participation, pitches_in_year, recorded_ballots,
 )
+from .sentiment import CORE_SENTIMENT_LABELS, DRIVER_LABELS, SENTIMENT_HEADINGS
 from models import (
     ATTENDED_STATUSES, EXECUTIVE_FUNCTION_CODES, Account, Admin, Asset, AuditLog, Course, FundFunction, Meeting,
     MeetingMember, Member, MemberTenure, Pitch, SourceRow, StrikeAdjustment, VoteComplianceReview,
@@ -833,11 +834,12 @@ def sort_strike_report(rows):
 @control.get("/reporting")
 def reporting():
     year, report_type, report, pitches = selected_report()
+    pitch_view = "sentiment" if report_type == "pitch_results" and request.args.get("view") == "sentiment" else "ballots"
     strike_filters = None
     reviewable_votes = {}
     if report_type == "strikes":
         report, strike_filters = sort_strike_report(report)
-    elif report_type == "pitch_results" and report is not None:
+    elif report_type == "pitch_results" and pitch_view == "ballots" and report is not None:
         pitch = report.pitch
         if pitch.counts_for_compliance and pitch.eligible_member_ids and pitch.end_voting and pitch.end_voting <= g.london_now:
             tenures = annual_tenures(pitch.eligible_member_ids, year)
@@ -858,7 +860,8 @@ def reporting():
     return render_template(
         "reporting.html", year=year, report=report, report_type=report_type,
         report_types=REPORT_TYPES,
-        pitch_choices=pitch_choices, reviewable_votes=reviewable_votes,
+        pitch_choices=pitch_choices, reviewable_votes=reviewable_votes, pitch_view=pitch_view,
+        sentiment_labels=CORE_SENTIMENT_LABELS, sentiment_drivers=DRIVER_LABELS, sentiment_headings=SENTIMENT_HEADINGS,
         strike_filters=strike_filters, strike_columns=STRIKE_SORT_COLUMNS,
         pass_percent=PASS_PERCENT, meeting_types=MEETING_TYPE_LABELS, attendance_legend=ATTENDANCE_LEGEND, london=LONDON,
         anonymous=request.args.get("anonymous") == "1",

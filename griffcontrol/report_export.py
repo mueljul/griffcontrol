@@ -10,6 +10,7 @@ from openpyxl.utils import get_column_letter
 
 from .forms import MEETING_TYPE_LABELS
 from .reporting import ATTENDANCE_LEGEND, PASS_PERCENT
+from .sentiment import CATEGORY_LABELS, CORE_SENTIMENT_LABELS, DRIVERS_BY_CATEGORY
 from models import Course, Member, db
 from setup.activity import LONDON
 
@@ -19,6 +20,7 @@ HEADER_FONT = Font(bold=True, color="FFFFFF")
 SECTION_FILL = PatternFill("solid", fgColor="EDF4EF")
 SECTION_FONT = Font(bold=True, color="195244")
 PERCENT_FORMAT = "0.0%"
+SENTIMENT_FORMAT = "+0.00;-0.00;0.00"
 DATE_FORMAT = "dd mmm yyyy"
 MEETING_FORMAT = "dd mmm yyyy hh:mm"
 VOTE_DATETIME_FORMAT = "dd mmm yyyy hh:mm:ss"
@@ -170,31 +172,75 @@ def master_sheet(sheet, report, anonymous, current_year):
                                                           20, 18, 18, 22, 18, 18, 23])
 
 
-def pitch_results_sheet(sheet, report, year, anonymous):
+def sentiment_summary_sheet(sheet, sentiment):
+    sheet.sheet_view.showGridLines = False
+    set_widths(sheet, [52, 16, 14, 27, 17])
+    write_row(sheet, ["Ballots with sentiment responses", sentiment["ballots"] if sentiment else 0])
+    if sentiment is None:
+        write_row(sheet, ["No sentiment responses recorded for this pitch."])
+        return
+
+    write_row(sheet, ["Scores range from −2 to +2, with 0 indicating neutral sentiment."])
+    write_row(sheet, ["Category", "Mean score", "Rated", "Insufficient information"], heading=True)
+    for item in sentiment["categories"]:
+        write_row(sheet, [item["label"], item["mean"], item["rated"], item["insufficient"]],
+                  formats={2: SENTIMENT_FORMAT})
+
+    if sentiment["drivers"]:
+        sheet.append([])
+        write_row(sheet, ["Driver", "Mean score", "Rated", "Insufficient information", "Selected"], heading=True)
+        for item in sentiment["drivers"]:
+            write_row(sheet, [item["label"], item["mean"], item["rated"], item["insufficient"],
+                              item["selected_share"]], formats={2: SENTIMENT_FORMAT, 5: PERCENT_FORMAT})
+        write_row(sheet, ["Selection percentages use all ballots with sentiment responses."])
+
+
+def pitch_results_sheet(sheet, drivers_sheet, report, year, anonymous):
     pitch = report.pitch
     write_row(sheet, ["Asset", pitch.asset.display_name])
     write_row(sheet, ["Pitch direction", pitch.side])
     write_row(sheet, ["Pitch date", pitch.recorded_date], formats={2: DATE_FORMAT})
+    identity_header = "Member ID" if anonymous else "Member"
     headers = [
-        "Member ID" if anonymous else "Member", "Academic year", "Sex", "Study course", "Fund Year", "Uni Year",
-        "Vote recorded (London)", "Vote result", "Reason", "Feedback",
+        identity_header, "Academic year", "Sex", "Study course", "Fund Year", "Uni Year",
+        "Vote recorded (London)", "Vote result", "Reason", "Feedback", *CORE_SENTIMENT_LABELS.values(),
     ]
     write_row(sheet, headers, heading=True)
     heading = sheet.max_row
     sheet.freeze_panes = f"B{heading + 1}"
+
+    write_row(drivers_sheet, [identity_header, "Category", "Driver", "Score"], heading=True)
+    drivers_sheet.freeze_panes = "B2"
+    drivers_sheet.sheet_view.showGridLines = False
+    set_widths(drivers_sheet, [27, 38, 52, 27])
+
     rows = report.ballots
     if anonymous:
         rows = sorted(rows, key=lambda row: (row.member_id is None, row.member_id or row.source_row_id or 0))
     wrap = Alignment(wrap_text=True, vertical="top")
+    formats = {7: VOTE_DATETIME_FORMAT}
+    first_score_column = len(headers) - len(CORE_SENTIMENT_LABELS) + 1
+    formats.update({column: SENTIMENT_FORMAT for column in range(first_score_column, len(headers) + 1)})
     for row in rows:
         identity = row.member_id if anonymous and row.member_id is not None else row.name
         time = row.recorded_at.replace(tzinfo=None) if row.recorded_at else None
+        scores = {code: "Insufficient information" if score is None else score
+                  for code, score in row.sentiment_scores.items()}
         write_row(sheet, [identity, year, row.sex, row.course, row.fund_year, row.uni_year,
-                          time, row.vote, row.reason, row.feedback], formats={7: VOTE_DATETIME_FORMAT})
+                          time, row.vote, row.reason, row.feedback, *(scores.get(code) for code in CORE_SENTIMENT_LABELS)],
+                  formats=formats)
         for cell in sheet[sheet.max_row][8:10]:
             cell.alignment = wrap
-    sheet.auto_filter.ref = f"A{heading}:J{sheet.max_row}"
-    set_widths(sheet, [27, 16, 9, 26, 13, 13, 26, 18, 45, 45])
+        for category, drivers in DRIVERS_BY_CATEGORY.items():
+            for code, label in drivers:
+                if code in scores:
+                    write_row(drivers_sheet, [identity, CATEGORY_LABELS[category], label, scores[code]],
+                              formats={4: SENTIMENT_FORMAT})
+
+    sheet.auto_filter.ref = f"A{heading}:{get_column_letter(len(headers))}{sheet.max_row}"
+    drivers_sheet.auto_filter.ref = f"A1:D{drivers_sheet.max_row}"
+    category_widths = [max(27, len(label) + 7) for label in CORE_SENTIMENT_LABELS.values()]
+    set_widths(sheet, [27, 16, 9, 26, 13, 13, 26, 18, 45, 45, *category_widths])
 
 
 def export_report(report_type, label, report, year, current_year, anonymous):
@@ -207,7 +253,9 @@ def export_report(report_type, label, report, year, current_year, anonymous):
     elif report_type == "attendance":
         attendance_sheet(sheet, report, year, anonymous)
     elif report_type == "pitch_results":
-        pitch_results_sheet(sheet, report, year, anonymous)
+        drivers = workbook.create_sheet("Driver ratings")
+        pitch_results_sheet(sheet, drivers, report, year, anonymous)
+        sentiment_summary_sheet(workbook.create_sheet("Sentiment summary"), report.sentiment)
     else:
         voting_sheet(sheet, report, year, anonymous)
     output = BytesIO()

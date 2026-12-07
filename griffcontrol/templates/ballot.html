@@ -1,52 +1,124 @@
 {% extends "base.html" %}
-{% from "_forms.html" import field, csrf %}
+{% from "_forms.html" import field, csrf, sentiment_scale with context %}
 {% block title %}Vote on {{ pitch.asset.display_name }}{% endblock %}
 {% block content %}
-  <div class="member-content">
+<div class="member-content">
     <a class="back-link" href="{{ url_for('member_portal.index') }}">Back to Vote now</a>
     <header class="page-heading ballot-heading">
-      <span class="status status-active">Voting open</span>
-      <h1>{{ pitch.side }} {{ pitch.asset.display_name }}</h1>
+        <span class="status status-active">Voting open</span>
+        <h1>{{ pitch.side }} {{ pitch.asset.display_name }}</h1>
     </header>
     <section class="panel form-panel" aria-labelledby="ballot-title">
-      <div class="panel-heading"><h2 id="ballot-title">Your ballot</h2></div>
-      <div class="panel-form">
-        <dl class="portal-details">
-          <div><dt>Pitch date</dt><dd>{% if pitch.recorded_date %}
-            <time datetime="{{ pitch.recorded_date.isoformat() }}">{{ pitch.recorded_date.strftime('%d %b %Y') }}</time>
-          {% else %}—{% endif %}</dd></div>
-          <div><dt>Closes (London)</dt><dd><time datetime="{{ pitch.end_voting.isoformat() }}">{{ pitch.end_voting.astimezone(london).strftime('%d %b %Y, %H:%M %Z') }}</time></dd></div>
-          <div><dt>Ticker</dt><dd>{{ pitch.asset.preferred_ticker or '—' }}</dd></div>
-          <div><dt>Pitch members</dt><dd>{{ presenters.values()|join(', ') or '—' }}</dd></div>
-        </dl>
-        <p class="ballot-help">You can change your ballot until voting closes.</p>
-        <form method="post">
-          {{ csrf() }}
-          <div class="form-grid">
-            <fieldset class="form-field-wide ballot-options"{% if form.vote.errors %} aria-describedby="ballot-vote-errors"{% endif %}>
-              <legend>{{ form.vote.label.text }}</legend>
-              <div class="ballot-choices">
-                {% for choice in form.vote %}
-                  <label class="ballot-choice" for="{{ choice.id }}">
-                    {{ choice(required=true, aria_invalid="true" if form.vote.errors else "false") }}
-                    <span>{{ choice.label.text }}</span>
-                  </label>
-                {% endfor %}
-              </div>
-              {% if form.vote.errors %}
-                <div id="ballot-vote-errors" class="input-error" role="alert">
-                  {% for error in form.vote.errors %}<p>{{ error }}</p>{% endfor %}
+        <div class="panel-heading"><h2 id="ballot-title">Your ballot</h2></div>
+        <div class="panel-form">
+            <dl class="portal-details">
+                <div>
+                    <dt>Pitch date</dt>
+                    <dd>{% if pitch.recorded_date %}
+                        <time datetime="{{ pitch.recorded_date.isoformat() }}">{{ pitch.recorded_date.strftime('%d %b
+                            %Y') }}
+                        </time>
+                        {% else %}—{% endif %}
+                    </dd>
                 </div>
-              {% endif %}
-            </fieldset>
-            {{ field(form.reason) }}
-            {{ field(form.feedback) }}
-          </div>
-          <div class="form-actions ballot-actions">
-            <button class="button button-primary" type="submit">{{ 'Update ballot' if record else 'Submit ballot' }}</button>
-          </div>
-        </form>
-      </div>
+                <div>
+                    <dt>Closes</dt>
+                    <dd>
+                        <time datetime="{{ pitch.end_voting.isoformat() }}">{{
+                            pitch.end_voting.astimezone(london).strftime('%d %b %Y, %H:%M %Z') }}
+                        </time>
+                    </dd>
+                </div>
+                <div>
+                    <dt>Ticker</dt>
+                    <dd>{{ pitch.asset.preferred_ticker or '—' }}</dd>
+                </div>
+                <div>
+                    <dt>Pitch members</dt>
+                    <dd>{{ presenters.values()|join(', ') or '—' }}</dd>
+                </div>
+            </dl>
+            <p class="ballot-help">You can change your ballot until voting closes.</p>
+            <form method="post">
+                {{ csrf() }}
+                <div class="form-grid">
+                    <fieldset class="form-field-wide ballot-options" {% if form.vote.errors %}
+                              aria-describedby="ballot-vote-errors" {% endif %}>
+                        <legend>{{ form.vote.label.text }}</legend>
+                        <div class="ballot-choices">
+                            {% for choice in form.vote %}
+                            <label class="ballot-choice" for="{{ choice.id }}">
+                                {{ choice(required=true, aria_invalid="true" if form.vote.errors else "false") }}
+                                <span>{{ choice.label.text }}</span>
+                            </label>
+                            {% endfor %}
+                        </div>
+                        {% if form.vote.errors %}
+                        <div id="ballot-vote-errors" class="input-error" role="alert">
+                            {% for error in form.vote.errors %}<p>{{ error }}</p>{% endfor %}
+                        </div>
+                        {% endif %}
+                    </fieldset>
+                    {{ field(form.reason) }}
+                    {{ field(form.feedback) }}
+                </div>
+                <section class="sentiment-section" aria-labelledby="sentiment-heading">
+                    <h3 id="sentiment-heading">Pitch sentiment</h3>
+                    <p class="ballot-help">
+                        Drag or tap the gauge to rate the trade. Choose a rating or Insufficient information
+                        for the overall gauge and each category. Select at least one driver for each
+                        category you score, and rate every driver you select.
+                    </p>
+
+                    {% if sentiment_error %}
+                    <p class="input-error" role="alert">{{ sentiment_error }}</p>
+                    {% endif %}
+
+                    {{ sentiment_scale('overall', 'Overall sentiment', true) }}
+
+                    <div class="sentiment-category-grid">
+                        {% for category, label in category_labels.items() %}
+                            <div class="sentiment-category">
+                                {{ sentiment_scale(category, label, true) }}
+
+                                <details{% if category in open_categories %} open{% endif %}>
+                                    <summary class="button button-secondary driver-disclosure">
+                                        <span class="driver-show">Choose drivers</span>
+                                        <span class="driver-hide">Hide drivers</span>
+                                    </summary>
+
+                                    <div class="sentiment-driver-grid">
+                                        {% for code, driver_label in drivers_by_category[category] %}
+                                        <div class="sentiment-driver" data-sentiment-driver>
+                                            <label class="driver-card">
+                                                <input type="checkbox" class="sr-only" name="driver"
+                                                       value="{{ code }}" data-driver-toggle
+                                                       aria-controls="driver-{{ code }}"
+                                                       {% if code in selected_drivers %}checked{% endif %}>
+                                                <span class="driver-mark" aria-hidden="true"></span>
+                                                <span>{{ driver_label }}</span>
+                                            </label>
+
+                                            <fieldset id="driver-{{ code }}" class="sentiment-driver-fields"
+                                                      data-driver-fields>
+                                                <legend class="sr-only">{{ driver_label }}</legend>
+                                                {{ sentiment_scale(code, 'Effect on the trade') }}
+                                            </fieldset>
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                </details>
+                            </div>
+                        {% endfor %}
+                    </div>
+                </section>
+                <div class="form-actions ballot-actions">
+                    <button class="button button-primary" type="submit">{{ 'Update ballot' if record else 'Submit
+                        ballot' }}
+                    </button>
+                </div>
+            </form>
+        </div>
     </section>
-  </div>
+</div>
 {% endblock %}

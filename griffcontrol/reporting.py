@@ -1,7 +1,7 @@
 """Build voting and attendance statistics for one academic year."""
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -12,6 +12,7 @@ from models import (
     ATTENDED_STATUSES, EXCUSED_STATUSES, Course, EXECUTIVE_FUNCTION_CODES, Meeting, MeetingMember, Member, MemberTenure,
     Pitch, SourceRow, VotingRecord, db,
 )
+from .sentiment import CORE_SENTIMENT_LABELS, DRIVER_LABELS
 from setup.activity import LONDON
 
 
@@ -111,12 +112,14 @@ class PitchBallotResult:
     reason: str | None
     feedback: str | None
     source_row_id: int | None = None
+    sentiment_scores: dict[str, Decimal | None] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class PitchResults:
     pitch: Pitch
     ballots: tuple[PitchBallotResult, ...]
+    sentiment: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -286,9 +289,50 @@ def pitch_vote_label(record, ballot):
     return "No vote"
 
 
+def summarise_sentiment(ballots):
+    ratings_by_code = defaultdict(list)
+    ballot_count = 0
+
+    for ballot in ballots:
+        if not ballot.sentiment_scores:
+            continue
+        ballot_count += 1
+        for code, score in ballot.sentiment_scores.items():
+            ratings_by_code[code].append(score)
+
+    if ballot_count == 0:
+        return None
+
+    def summary_row(code, label):
+        submitted = ratings_by_code.get(code, ())
+        scored = [score for score in submitted if score is not None]
+        return {
+            "label": label,
+            "mean": ratio(sum(scored), len(scored)),
+            "rated": len(scored),
+            "insufficient": len(submitted) - len(scored),
+            "selected_share": ratio(len(submitted), ballot_count),
+        }
+
+    return {
+        "ballots": ballot_count,
+        "categories": [
+            summary_row(code, label) for code, label in CORE_SENTIMENT_LABELS.items()
+        ],
+        "drivers": [
+            {"category": code.partition(".")[0], **summary_row(code, label)}
+            for code, label in DRIVER_LABELS.items()
+            if code in ratings_by_code
+        ],
+    }
+
+
 def build_pitch_results(pitch, year):
     selected = {}
-    for record, member_id in db.session.execute(vote_records([pitch.pitch_id], VotingRecord)):
+    query = vote_records([pitch.pitch_id], VotingRecord).options(
+        selectinload(VotingRecord.sentiment_ratings)
+    )
+    for record, member_id in db.session.execute(query):
         ballot = ballot_from_record(record.vote, record.vote_state)
         voter = member_id if member_id is not None else ("source", record.source_row_id)
         # The latest online save takes precedence over imported entries and placeholders.
@@ -321,12 +365,16 @@ def build_pitch_results(pitch, year):
             name, sex, course = details.get(member_id, (f"Member {member_id}", None, None))
         tenure = tenures.get(member_id)
         recorded_at = None
+        scores = {}
         if record is not None:
             recorded_at = record.submitted_at.astimezone(LONDON) if record.submitted_at else record.vote_recorded
+            if ballot is not None and ballot.kind != "missing" and "overall" in record.sentiment_ratings:
+                scores = {code: rating.score for code, rating in record.sentiment_ratings.items()}
         return PitchBallotResult(
             member_id, name, sex, course, tenure.fund_tenure if tenure else None,
             tenure.university_year if tenure else None, recorded_at, pitch_vote_label(record, ballot),
             record.reason if record else None, record.feedback if record else None, source_id,
+            sentiment_scores=scores,
         )
 
     rows = []
@@ -338,7 +386,7 @@ def build_pitch_results(pitch, year):
         if not isinstance(voter, int)
     )
     rows.sort(key=lambda row: (row.member_id is None, row.name.casefold(), row.member_id or row.source_row_id or 0))
-    return PitchResults(pitch, tuple(rows))
+    return PitchResults(pitch, tuple(rows), summarise_sentiment(rows))
 
 
 def required_ballots(pitch, recorded):

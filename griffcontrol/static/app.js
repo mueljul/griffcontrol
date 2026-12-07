@@ -253,3 +253,108 @@ const privateLink = document.querySelector("[data-private-link]");
 if (privateLink) {
   privateLink.addEventListener("focus", () => privateLink.select());
 }
+
+for (const button of document.querySelectorAll("[data-row-details]")) {
+  const row = document.getElementById(button.getAttribute("aria-controls"));
+  button.addEventListener("click", () => {
+    row.hidden = !row.hidden;
+    button.setAttribute("aria-expanded", String(!row.hidden));
+  });
+}
+
+for (const scale of document.querySelectorAll("[data-sentiment-scale]")) {
+  const gauge = scale.querySelector("[data-sentiment-gauge]");
+  const dial = scale.querySelector("[data-sentiment-dial]");
+  const score = scale.querySelector("[data-sentiment-input]");
+  const control = scale.querySelector("[data-sentiment-control]");
+  const unknown = scale.querySelector("[data-sentiment-unknown]");
+  const error = scale.querySelector("[data-sentiment-error]");
+  const category = scale.parentElement.matches(".sentiment-category") ? scale.parentElement : null;
+  const drivers = category ? [...category.querySelectorAll("[data-driver-toggle]")] : [];
+  let needsDriver = false;
+
+  function updateGauge() {
+    score.disabled = Boolean(unknown?.checked);
+    const value = Number(score.value);
+    const rated = !score.disabled && score.value.trim() !== "" && Number.isFinite(value)
+      && Math.abs(value) <= 2;
+    const text = rated ? (value > 0 ? "+" : "") + value.toFixed(2) : "";
+
+    dial.toggleAttribute("data-unrated", !rated);
+    control.value = rated ? score.value : "0";
+    const direction = value < 0 ? "Oppose" : value > 0 ? "Support" : "Neutral";
+    control.setAttribute("aria-valuetext", rated ? direction + " " + text :
+      unknown?.checked ? "Insufficient information" : "Unrated. Press Enter for neutral.");
+    if (rated) dial.style.setProperty("--thumb-angle", value * 45 + "deg");
+
+    needsDriver = rated && category !== null && !drivers.some(driver => driver.checked);
+    let message = "";
+    if (needsDriver) {
+      message = "Select at least one driver for this category.";
+    } else if (!rated && !unknown?.checked) {
+      message = unknown ? "Choose a rating or Insufficient information." : "Choose a rating for this driver.";
+    }
+    control.setCustomValidity(message);
+    error.textContent = message;
+    if (!message) {
+      error.hidden = true;
+      control.removeAttribute("aria-invalid");
+      control.removeAttribute("aria-describedby");
+    }
+  }
+
+  function selectScore(value) {
+    if (unknown) unknown.checked = false;
+    score.value = value;
+    updateGauge();
+  }
+
+  function selectAngle(event) {
+    const bounds = dial.getBoundingClientRect();
+    const x = event.clientX - (bounds.left + bounds.width / 2);
+    const y = Math.max(0, bounds.bottom - event.clientY);
+    const value = 4 * Math.atan2(x, y) / Math.PI;
+    selectScore((Math.round(value * 100) / 100).toFixed(2));
+  }
+
+  dial.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    dial.setPointerCapture(event.pointerId);
+    selectAngle(event);
+  });
+  dial.addEventListener("pointermove", event => {
+    if (dial.hasPointerCapture(event.pointerId)) selectAngle(event);
+  });
+
+  control.addEventListener("input", () => selectScore(control.value));
+  control.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      selectScore(control.value);
+    }
+  });
+  control.addEventListener("invalid", () => {
+    const details = needsDriver ? category.querySelector("details") : scale.closest("details");
+    if (details) details.open = true;
+    error.hidden = false;
+    control.setAttribute("aria-invalid", "true");
+    control.setAttribute("aria-describedby", error.id);
+  });
+  unknown?.addEventListener("change", updateGauge);
+  for (const driver of drivers) driver.addEventListener("change", updateGauge);
+  gauge.hidden = false;
+  updateGauge();
+}
+
+for (const driver of document.querySelectorAll("[data-sentiment-driver]")) {
+  const toggle = driver.querySelector("[data-driver-toggle]");
+  const fields = driver.querySelector("[data-driver-fields]");
+
+  function showDriverFields() {
+    fields.hidden = !toggle.checked;
+    fields.disabled = !toggle.checked;
+  }
+
+  toggle.addEventListener("change", showDriverFields);
+  showDriverFields();
+}

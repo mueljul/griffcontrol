@@ -15,3 +15,36 @@
 {% macro csrf() %}
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 {% endmacro %}
+
+{% macro sentiment_scale(code, label, allow_insufficient=false) %}
+  {% set saved = sentiment_values.get(code) %}
+  <fieldset class="sentiment-scale" data-sentiment-scale>
+    <legend>{{ label }}</legend>
+
+    <div class="sentiment-gauge" data-sentiment-gauge hidden>
+      <div class="sentiment-dial" data-sentiment-dial data-unrated>
+        <input type="range" class="sr-only" min="-2" max="2" step="0.01" value="0"
+               aria-label="{{ label }}" data-sentiment-control>
+        <span class="sentiment-thumb-track" aria-hidden="true">
+          <span class="sentiment-thumb"></span>
+        </span>
+      </div>
+      <div class="sentiment-dial-labels" aria-hidden="true">
+        <span>Strongly oppose</span><span>Neutral</span><span>Strongly support</span>
+      </div>
+    </div>
+
+    <input type="hidden" name="sentiment.{{ code }}" data-sentiment-input
+           value="{{ saved if saved is not none and saved != 'insufficient' else '' }}">
+
+    {% if allow_insufficient %}
+      <label class="checkbox-label sentiment-insufficient">
+        <input type="checkbox" name="sentiment_insufficient" value="{{ code }}"
+               data-sentiment-unknown
+               {% if saved == 'insufficient' %}checked{% endif %}>
+        Insufficient information
+      </label>
+    {% endif %}
+    <p id="sentiment-error-{{ code }}" class="input-error" data-sentiment-error hidden></p>
+  </fieldset>
+{% endmacro %}

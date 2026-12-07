@@ -1,4 +1,6 @@
-"""Bring the PostgreSQL schema into line with the ORM models."""
+"""
+Bring the PostgreSQL schema into line with the ORM models.
+"""
 
 import sqlalchemy as sa
 from sqlalchemy.schema import AddConstraint, CreateColumn
@@ -146,9 +148,22 @@ def remove_unused_incident_table(connection, inspector):
     connection.exec_driver_sql("DROP TABLE incident_outcomes")
 
 
+def upgrade_sentiment_scores(connection, inspector):
+    if not inspector.has_table("vote_sentiments"):
+        return
+
+    columns = {column["name"]: column["type"] for column in inspector.get_columns("vote_sentiments")}
+    if isinstance(columns.get("score"), sa.SmallInteger):
+        connection.exec_driver_sql(
+            "ALTER TABLE vote_sentiments ALTER COLUMN score TYPE numeric(4, 2)"
+        )
+        inspector.clear_cache()
+
+
 def ensure_schema(connection):
     inspector = sa.inspect(connection)
     remove_unused_incident_table(connection, inspector)
+    upgrade_sentiment_scores(connection, inspector)
     for table in db.metadata.sorted_tables:
         if inspector.has_table(table.name):
             if table is MeetingMember.__table__:

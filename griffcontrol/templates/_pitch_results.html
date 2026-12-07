@@ -1,57 +1,87 @@
 <section class="panel reporting-panel" aria-labelledby="pitch-results-title">
-  <div class="panel-heading report-header">
-    <h2 id="pitch-results-title">Pitch results</h2>
-    {% if report %}
-      <p>{{ report.pitch.asset.display_name }}
-        {% if report.pitch.side %} · {{ report.pitch.side }}{% endif %}
-        {% if report.pitch.recorded_date %}
-          · <time datetime="{{ report.pitch.recorded_date.isoformat() }}">{{ report.pitch.recorded_date.strftime('%d %b %Y') }}</time>
+    <div class="panel-heading report-header">
+        <h2 id="pitch-results-title">Pitch results</h2>
+        {% if report %}
+        <p>{{ report.pitch.asset.display_name }}
+            {% if report.pitch.side %} · {{ report.pitch.side }}{% endif %}
+            {% if report.pitch.recorded_date %}
+            ·
+            <time datetime="{{ report.pitch.recorded_date.isoformat() }}">{{ report.pitch.recorded_date.strftime('%d %b %Y') }}</time>
+            {% endif %}
+        </p>
         {% endif %}
-      </p>
-    {% endif %}
-  </div>
-  {% if report and report.ballots %}
-    <div class="table-scroll" tabindex="0" role="region" aria-label="Member ballots">
-      <table class="pitch-results-table">
-        <thead><tr>
-          <th scope="col">Member</th>
-          <th scope="col">Vote recorded (London)</th>
-          <th scope="col">Vote result</th>
-          <th scope="col">Reason</th>
-          <th scope="col">Feedback</th>
-          {% if reviewable_votes %}<th scope="col">Response review</th>{% endif %}
-        </tr></thead>
-        <tbody>
-          {% for ballot in report.ballots %}
-            <tr{% if ballot.member_id is not none %} id="pitch-ballot-{{ ballot.member_id }}"{% endif %}>
-              <th scope="row">{{ ballot.name }}</th>
-              <td>
-                {% if ballot.recorded_at %}
-                  <time datetime="{{ ballot.recorded_at.isoformat() }}">{{ ballot.recorded_at.strftime('%d %b %Y, %H:%M:%S') }}</time>
-                {% else %}—{% endif %}
-              </td>
-              <td>{{ ballot.vote }}</td>
-              <td class="ballot-text">{{ ballot.reason or '—' }}</td>
-              <td class="ballot-text">{{ ballot.feedback or '—' }}</td>
-              {% if reviewable_votes %}
-                {% set response = reviewable_votes.get(ballot.member_id) %}
-                <td>
-                  {% if response %}
-                    <a class="row-action" href="{{ url_for('control.compliance.review_vote', pitch_id=report.pitch.pitch_id, member_id=ballot.member_id) }}">
-                      Review response<span class="sr-only"> for {{ ballot.name }}</span>
-                    </a>
-                    {% if response.status == 'inadequate' %}<br><small>Inadequate response</small>{% endif %}
-                  {% else %}—{% endif %}
-                </td>
-              {% endif %}
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
     </div>
-  {% elif report %}
+    {% if report %}
+    <nav class="pitch-report-tabs" aria-label="Pitch results views">
+        <a class="button button-secondary"
+           href="{{ url_for('control.reporting', year=year, report=report_type, pitch=report.pitch.pitch_id, anonymous='1' if anonymous else none) }}"
+           {% if pitch_view == 'ballots' %}aria-current="page"{% endif %}>Ballots</a>
+        <a class="button button-secondary"
+           href="{{ url_for('control.reporting', year=year, report=report_type, pitch=report.pitch.pitch_id, view='sentiment', anonymous='1' if anonymous else none) }}"
+           {% if pitch_view == 'sentiment' %}aria-current="page"{% endif %}>Sentiment</a>
+    </nav>
+    {% endif %}
+    {% if report and pitch_view == 'sentiment' %}
+    {% include "_pitch_sentiment.html" %}
+    {% elif report and report.ballots %}
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Member ballots">
+        <table class="pitch-results-table">
+            <colgroup>
+                <col class="pitch-results-member">
+                <col class="pitch-results-recorded">
+                <col class="pitch-results-vote">
+                <col span="2">
+                {% if reviewable_votes %}
+                <col class="pitch-results-review">
+                {% endif %}
+            </colgroup>
+            <thead>
+            <tr>
+                <th scope="col">Member</th>
+                <th scope="col">Vote recorded</th>
+                <th scope="col">Vote result</th>
+                <th scope="col">Reason</th>
+                <th scope="col">Feedback</th>
+                {% if reviewable_votes %}
+                <th scope="col">Response review</th>
+                {% endif %}
+            </tr>
+            </thead>
+            <tbody>
+            {% for ballot in report.ballots %}
+            <tr
+            {% if ballot.member_id is not none %} id="pitch-ballot-{{ ballot.member_id }}"{% endif %}>
+            <th scope="row">{{ ballot.name }}</th>
+            <td>
+                {% if ballot.recorded_at %}
+                <time datetime="{{ ballot.recorded_at.isoformat() }}">
+                    {{ ballot.recorded_at.strftime('%d %b %Y') }} <span>{{ ballot.recorded_at.strftime('%H:%M:%S') }}</span>
+                </time>
+                {% else %}—{% endif %}
+            </td>
+            <td>{{ ballot.vote }}</td>
+            <td class="ballot-text">{{ ballot.reason or '—' }}</td>
+            <td class="ballot-text">{{ ballot.feedback or '—' }}</td>
+            {% if reviewable_votes %}
+            {% set response = reviewable_votes.get(ballot.member_id) %}
+            <td>
+                {% if response %}
+                <a class="row-action"
+                   href="{{ url_for('control.compliance.review_vote', pitch_id=report.pitch.pitch_id, member_id=ballot.member_id) }}">
+                    Review response<span class="sr-only"> for {{ ballot.name }}</span>
+                </a>
+                {% if response.status == 'inadequate' %}<br><small>Inadequate response</small>{% endif %}
+                {% else %}—{% endif %}
+            </td>
+            {% endif %}
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% elif report %}
     <p class="panel-message">No members or ballots are recorded for this pitch.</p>
-  {% else %}
+    {% else %}
     <p class="panel-message">No pitches recorded for {{ year }}.</p>
-  {% endif %}
+    {% endif %}
 </section>

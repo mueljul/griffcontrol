@@ -1,20 +1,25 @@
-"""Active members' profile, enrolments and pitch ballots."""
+"""
+Active members' profile, enrolments and pitch ballots.
+"""
 
 from datetime import datetime, timezone
 
 import sqlalchemy as sa
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 
+
+from .forms import BallotForm, CORE_ITEMS, FUND_FUNCTION_CHOICES, fund_function_option, read_sentiment
+from .sentiment import CATEGORY_LABELS, DRIVERS_BY_CATEGORY, DRIVER_LABELS
+from models import Account, Member, MemberTenure, Pitch, SourceRow, VoteSentiment, VotingRecord, db, normalize_email
 from .audit import identify_write
 from .auth import enrolled_in, member_is_active, tenure_year
 from .compliance import compliance_policy, strike_balances
-from .forms import BallotForm, FUND_FUNCTION_CHOICES, fund_function_option
+
 from .reporting import (
     BALLOTS, PASS_PERCENT, annual_tenures, ballot_from_record, member_names, pitch_totals,
     recorded_ballots, required_ballots, snapshot_weights, voter_id_expression,
 )
-from models import Account, Member, MemberTenure, Pitch, SourceRow, VotingRecord, db, normalize_email
 from setup.activity import LONDON, current_academic_year, normalize_academic_year
 
 
@@ -101,11 +106,18 @@ def pitch_name(pitch):
     return pitch.asset.display_name.casefold(), (pitch.side or "").casefold()
 
 
+def overall_sentiment(entry):
+    record, ballot = entry
+    if ballot.kind != "missing" and (overall := record.sentiment_ratings.get("overall")) is not None:
+        return overall.score
+
+
 HISTORY_COLUMNS = {
     "date": ("Pitch date", lambda row: row[0].pitch.recorded_date),
     "pitch": ("Pitch", lambda row: pitch_name(row[0].pitch)),
     "vote": ("Your vote", lambda row: row[1].label.casefold()),
     "saved": ("Last saved (London)", lambda row: ballot_saved_at(row[0])),
+    "sentiment": ("Overall sentiment", overall_sentiment),
     "reason": ("Reason", lambda row: row[0].reason.casefold() if row[0].reason else None),
     "feedback": ("Feedback", lambda row: row[0].feedback.casefold() if row[0].feedback else None),
 }
@@ -151,7 +163,10 @@ def own_ballots(member_id, pitch_ids=None):
         return {}
     query = member_vote_records(member_id)
     if pitch_ids is None:
-        query = query.options(joinedload(VotingRecord.pitch).joinedload(Pitch.asset))
+        query = query.options(
+            joinedload(VotingRecord.pitch).joinedload(Pitch.asset),
+            selectinload(VotingRecord.sentiment_ratings),
+        )
     else:
         query = query.where(VotingRecord.pitch_id.in_(pitch_ids))
     own = {}
@@ -230,7 +245,8 @@ def voting_history():
     closed, results_sort = sort_voting_table(closed, RESULT_COLUMNS, "results", "date")
     return render_template("member_voting_history.html", history=history, closed=closed, london=LONDON,
                            history_columns=HISTORY_COLUMNS, result_columns=RESULT_COLUMNS, history_sort=history_sort,
-                           results_sort=results_sort, pass_percent=PASS_PERCENT)
+                           results_sort=results_sort, pass_percent=PASS_PERCENT,
+                           category_labels=CATEGORY_LABELS, drivers_by_category=DRIVERS_BY_CATEGORY)
 
 
 @member_portal.get("/compliance")
@@ -294,17 +310,47 @@ def vote(pitch_id):
         saved_ballot = ballot_from_record(record.vote, record.vote_state)
         form.vote.data = saved_ballot.code if saved_ballot and saved_ballot.code in choices else ""
     form.vote.choices = [(code, BALLOTS[code].label) for code in choices]
-    if form.validate_on_submit():
+
+    ratings = None
+    sentiment_error = None
+
+    if writing:
+        selected_drivers = set(request.form.getlist("driver")) & DRIVER_LABELS.keys()
+        insufficient = set(request.form.getlist("sentiment_insufficient"))
+        sentiment_values = {
+            code: "insufficient" if code in insufficient else request.form.get(f"sentiment.{code}")
+            for code in (*CORE_ITEMS, *selected_drivers)
+        }
+        try:
+            ratings = read_sentiment(request.form)
+        except ValueError as error:
+            sentiment_error = str(error)
+    else:
+        saved_ratings = record.sentiment_ratings if record is not None else {}
+        sentiment_values = {
+            code: "insufficient" if rating.score is None else str(rating.score)
+            for code, rating in saved_ratings.items()
+        }
+        selected_drivers = set(saved_ratings) & DRIVER_LABELS.keys()
+
+    if form.validate_on_submit() and ratings is not None:
         now = db.session.scalar(sa.select(sa.func.clock_timestamp()))
         if not pitch.begin_voting <= now < pitch.end_voting:
             abort(409, description="Voting is closed for this pitch.")
+
         identify_write("member_portal.vote", account=g.account, actor_name=g.member.name)
         save_voter_roster(pitch, year)
+
         if record is None:
             record = VotingRecord(
-                pitch_id=pitch_id, effective_year=year, side=pitch.side, match_status="matched", source_kind=LIVE_SOURCE,
+                pitch_id=pitch_id,
+                effective_year=year,
+                side=pitch.side,
+                match_status="matched",
+                source_kind=LIVE_SOURCE,
             )
             db.session.add(record)
+
         record.student_id = member_id
         record.member_year_id = tenure.member_year_id
         record.duplicate_of_record_id = None
@@ -315,10 +361,34 @@ def vote(pitch_id):
         record.feedback = form.feedback.data or None
         record.submitted_at = now
         record.vote_recorded = now.astimezone(LONDON).replace(tzinfo=None)
+
+        saved_ratings = record.sentiment_ratings
+        for code in saved_ratings.keys() - ratings.keys():
+            del saved_ratings[code]
+        for code, score in ratings.items():
+            if code in saved_ratings:
+                saved_ratings[code].score = score
+            else:
+                saved_ratings[code] = VoteSentiment(item_code=code, score=score)
+
         db.session.commit()
         flash("Your ballot was saved.", "success")
-        return redirect(url_for("member_portal.voting_history", _anchor=f"ballot-history-{pitch_id}"))
+        return redirect(url_for(
+            "member_portal.voting_history",
+            _anchor=f"ballot-history-{pitch_id}",
+        ))
+
     return render_template(
-        "ballot.html", pitch=pitch, form=form, record=record, london=LONDON,
+        "ballot.html",
+        pitch=pitch,
+        form=form,
+        record=record,
+        london=LONDON,
         presenters=member_names(pitch.pitching_member_ids or []),
-    ), 422 if form.errors else 200
+        category_labels=CATEGORY_LABELS,
+        drivers_by_category=DRIVERS_BY_CATEGORY,
+        sentiment_values=sentiment_values,
+        selected_drivers=selected_drivers,
+        open_categories={code.split(".", 1)[0] for code in selected_drivers},
+        sentiment_error=sentiment_error,
+    ), 422 if writing else 200

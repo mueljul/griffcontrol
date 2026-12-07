@@ -21,6 +21,7 @@
         </select>
       </div>
       {% if report_type == 'pitch_results' %}
+        {% if pitch_view == 'sentiment' %}<input type="hidden" name="view" value="sentiment">{% endif %}
         <div class="report-picker report-pitch-picker">
           <label for="report-pitch">Pitch</label>
           <select id="report-pitch" name="pitch" data-submit-on-change{% if not pitch_choices %} disabled{% endif %}>
