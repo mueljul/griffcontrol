@@ -1,62 +1,15 @@
-"""Export audit entries and their structured fields to linked Excel sheets."""
+"""
+Export audit entries and their structured fields to linked Excel sheets.
+"""
 
 from io import BytesIO
 
 from openpyxl import Workbook
-from openpyxl.cell import WriteOnlyCell
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-from openpyxl.utils import get_column_letter
-
-from .report_export import HEADER_FILL, HEADER_FONT, set_widths
+from .report_export import ExportSheet
 from setup.activity import LONDON
 
 
-EXCEL_ROW_LIMIT = 1_048_576
 CREATED_FORMAT = "dd mmm yyyy hh:mm:ss.000"
-
-
-class AuditSheet:
-    """Stream rows and start a continuation sheet at Excel's row limit."""
-
-    def __init__(self, workbook, title, headers, widths):
-        self.workbook = workbook
-        self.title = title
-        self.headers = headers
-        self.widths = widths
-        self.part = 0
-        self.open_sheet()
-
-    def open_sheet(self):
-        self.part += 1
-        title = self.title if self.part == 1 else f"{self.title} {self.part}"
-        self.sheet = self.workbook.create_sheet(title)
-        self.sheet.freeze_panes = "A2"
-        set_widths(self.sheet, self.widths)
-        self.rows = 0
-        self.append(self.headers, heading=True)
-
-    def append(self, values, *, heading=False, formats=None):
-        if self.rows == EXCEL_ROW_LIMIT:
-            self.finish()
-            self.open_sheet()
-        cells = []
-        for index, value in enumerate(values, 1):
-            if isinstance(value, str):
-                value = ILLEGAL_CHARACTERS_RE.sub("", value)
-            cell = WriteOnlyCell(self.sheet, value=value)
-            if isinstance(value, str):
-                cell.data_type = "s"
-            if heading:
-                cell.fill, cell.font = HEADER_FILL, HEADER_FONT
-            if formats and index in formats:
-                cell.number_format = formats[index]
-            cells.append(cell)
-        self.sheet.append(cells)
-        self.rows += 1
-
-    def finish(self):
-        self.sheet.auto_filter.ref = f"A1:{get_column_letter(len(self.headers))}{self.rows}"
-        self.sheet.close()
 
 
 def log_fields(value, path=""):
@@ -103,14 +56,14 @@ def export_change_fields(sheet, entry):
 
 def export_audit_log(entries):
     workbook = Workbook(write_only=True)
-    audit = AuditSheet(
+    audit = ExportSheet(
         workbook, "Log",
         ("Audit ID", "Created in London", "Time zone", "Admin ID", "Administrator", "Database role",
          "Action", "Table", "Source", "Member ID", "Actor account ID", "Actor name"),
         (14, 28, 12, 14, 26, 21, 24, 22, 30, 13, 18, 26),
     )
-    keys = AuditSheet(workbook, "Record keys", ("Audit ID", "Field path", "Value", "Type"), (14, 30, 28, 15))
-    changes = AuditSheet(
+    keys = ExportSheet(workbook, "Record keys", ("Audit ID", "Field path", "Value", "Type"), (14, 30, 28, 15))
+    changes = ExportSheet(
         workbook, "Changes",
         ("Audit ID", "Field path", "Before", "After", "Detail", "Before type", "After type", "Detail type"),
         (14, 36, 36, 36, 36, 15, 15, 15),

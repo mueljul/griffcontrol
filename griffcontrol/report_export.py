@@ -1,9 +1,12 @@
-"""Write the selected reporting view to an Excel workbook."""
+"""
+Write the selected reporting view to an Excel workbook.
+"""
 
 from io import BytesIO
 
 import sqlalchemy as sa
 from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -25,6 +28,7 @@ DATE_FORMAT = "dd mmm yyyy"
 MEETING_FORMAT = "dd mmm yyyy hh:mm"
 VOTE_DATETIME_FORMAT = "dd mmm yyyy hh:mm:ss"
 MATRIX_COLUMNS = 7
+EXCEL_ROW_LIMIT = 1_048_576
 
 
 def write_row(sheet, values, *, heading=False, section=False, formats=None):
@@ -88,6 +92,52 @@ def matrix_members(sheet, groups, year, anonymous, rate_label, columns, cell_val
 def set_widths(sheet, widths):
     for index, width in enumerate(widths, 1):
         sheet.column_dimensions[get_column_letter(index)].width = width
+
+
+class ExportSheet:
+    """
+    Stream rows and start a continuation sheet at Excel's row limit.
+    """
+
+    def __init__(self, workbook, title, headers, widths):
+        self.workbook = workbook
+        self.title = title
+        self.headers = headers
+        self.widths = widths
+        self.part = 0
+        self.open_sheet()
+
+    def open_sheet(self):
+        self.part += 1
+        title = self.title if self.part == 1 else f"{self.title} {self.part}"
+        self.sheet = self.workbook.create_sheet(title)
+        self.sheet.freeze_panes = "A2"
+        set_widths(self.sheet, self.widths)
+        self.rows = 0
+        self.append(self.headers, heading=True)
+
+    def append(self, values, *, heading=False, formats=None):
+        if self.rows == EXCEL_ROW_LIMIT:
+            self.finish()
+            self.open_sheet()
+        cells = []
+        for index, value in enumerate(values, 1):
+            if isinstance(value, str):
+                value = ILLEGAL_CHARACTERS_RE.sub("", value)
+            cell = WriteOnlyCell(self.sheet, value=value)
+            if isinstance(value, str):
+                cell.data_type = "s"
+            if heading:
+                cell.fill, cell.font = HEADER_FILL, HEADER_FONT
+            if formats and index in formats:
+                cell.number_format = formats[index]
+            cells.append(cell)
+        self.sheet.append(cells)
+        self.rows += 1
+
+    def finish(self):
+        self.sheet.auto_filter.ref = f"A1:{get_column_letter(len(self.headers))}{self.rows}"
+        self.sheet.close()
 
 
 def vote_cell(cell):

@@ -64,7 +64,10 @@ Use **Anonymise data** to export member IDs in place of names.
 
 ## Research
 
-Superadmins can select an application table under **Research** and download its rows as a CSV. Downloads are logged. Password hashes and account token digests stay in the database.
+In **Research**, superadmins can download one Excel workbook with a worksheet for each included application table. Downloads are logged.
+
+The export excludes `account_tokens`, `accounts`, `admins`, `audit_log`, `compliance_policies`, `fund_settings` and `source_rows`.
+Timestamps use ISO 8601 text to preserve their precision and any time-zone offset. Arrays and objects use JSON text.
 
 ## Removing members
 

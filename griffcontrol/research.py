@@ -1,19 +1,25 @@
-"""Download individual application tables from the Superadmin area."""
+"""
+Export the research dataset for superadmins.
+"""
 
-import csv
 import json
-from io import BytesIO, StringIO
+from datetime import datetime
+from io import BytesIO
 
 import sqlalchemy as sa
-from flask import Blueprint, abort, g, render_template, request, send_file
+from flask import Blueprint, abort, g, render_template, send_file
+from openpyxl import Workbook
 
 from models import db
 
 from .audit import log_download
+from .report_export import ExportSheet
 
 
 research = Blueprint("research", __name__, url_prefix="/research")
-CREDENTIAL_COLUMNS = {"accounts": {"password_hash"}, "account_tokens": {"token_digest"}}
+EXCLUDED_TABLES = {
+    "account_tokens", "accounts", "admins", "audit_log", "compliance_policies", "fund_settings", "source_rows",
+}
 
 
 @research.before_request
@@ -24,43 +30,64 @@ def require_superadmin():
 
 @research.get("")
 def index():
-    return render_template("research.html", tables=sorted(db.metadata.tables))
+    return render_template("research.html")
 
 
-def csv_cell(value):
+def excel_value(value):
     if isinstance(value, (dict, list)):
         return json.dumps(value, ensure_ascii=False)
-    if isinstance(value, str) and (
-        value.startswith(("\t", "\r", "\n")) or value.lstrip().startswith(("=", "+", "-", "@"))
-    ):
-        return "'" + value
+    if isinstance(value, datetime):
+        return value.isoformat()
     return value
+
+
+def export_tables(connection):
+    workbook = Workbook(write_only=True)
+    row_counts = {}
+    for name in sorted(db.metadata.tables.keys() - EXCLUDED_TABLES):
+        table = db.metadata.tables[name]
+        headers = [column.name for column in table.columns]
+        widths = [
+            max(len(column.name) + 4, 38 if isinstance(column.type, (sa.Text, sa.DateTime, sa.JSON, sa.ARRAY)) else 15)
+            for column in table.columns
+        ]
+        dates = {
+            index: "yyyy-mm-dd"
+            for index, column in enumerate(table.columns, 1)
+            if isinstance(column.type, sa.Date)
+        }
+        sheet = ExportSheet(workbook, name, headers, widths)
+        query = sa.select(table).order_by(*table.primary_key.columns).execution_options(yield_per=1000)
+        with connection.execute(query) as rows:
+            count = 0
+            for row in rows:
+                sheet.append(map(excel_value, row), formats=dates)
+                count += 1
+        sheet.finish()
+        row_counts[name] = count
+
+    output = BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    return output, row_counts
 
 
 @research.post("/download")
 def download():
-    table = db.metadata.tables.get(request.form.get("table"))
-    if table is None:
-        abort(400, description="Choose an application table to export.")
+    # Read related tables from one PostgreSQL snapshot.
+    with db.engine.connect() as connection:
+        connection = connection.execution_options(isolation_level="REPEATABLE READ", postgresql_readonly=True)
+        content, row_counts = export_tables(connection)
 
-    excluded = CREDENTIAL_COLUMNS.get(table.name, ())
-    columns = [column for column in table.columns if column.name not in excluded]
-    query = sa.select(*columns).order_by(*table.primary_key.columns)
-    with StringIO(newline="") as output:
-        writer = csv.writer(output)
-        writer.writerow(column.name for column in columns)
-        row_count = 0
-        for row in db.session.execute(query):
-            writer.writerow(csv_cell(value) for value in row)
-            row_count += 1
-        content = BytesIO(output.getvalue().encode("utf-8"))
-
-    filename = f"{table.name}.csv"
+    filename = "griffcontrol-research.xlsx"
     log_download(
-        g.admin, table_name=table.name, record_key={"table": table.name}, source="control.research.download",
-        details={"filename": filename, "row_count": row_count},
+        g.admin, table_name="research", record_key={"tables": list(row_counts)}, source="control.research.download",
+        details={"filename": filename, "row_count": sum(row_counts.values()), "table_rows": row_counts},
     )
-    response = send_file(content, as_attachment=True, download_name=filename, mimetype="text/csv")
+    response = send_file(
+        content, as_attachment=True, download_name=filename,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
